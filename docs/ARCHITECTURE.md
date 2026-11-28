@@ -95,12 +95,13 @@ a HASH from key to the current token. A claim is valid exactly while its token i
 `cancel` and a takeover void the old claim in the script that moves the key.
 
 A lease is in the expiry ZSET while it lives and its generation is in a HASH; a lock is one ZSET member scored
-by its expiry and one HASH field holding its generation. Every lease and lock script reads `TIME`, sets the
-epoch when absent and reads the state through `tandem.lease_state` or `tandem.lock_state`, the functions a
-host's fence or admit script calls, so the scripts and a fence cannot disagree about which generation is live.
+by its expiry and one HASH field holding its generation. Every lease and lock script reads `TIME` and sets the
+epoch when absent. The scripts that read one holder do so through `tandem.lease_state` or `tandem.lock_state`,
+the functions a host's fence or admit script calls, so they and a fence cannot disagree about which generation
+is live; only `live` and the sweep read the range of holders.
 An ended or expired lease becomes a lapse in the lapse queue, claimed by `serve_lapses`. An absent holder
-reads gone (a lock: free) only once `lasts` have passed since the epoch, UNKNOWN before; before that
-`acquire` returns None.
+reads gone (a lock: free) only once `lasts` have passed since the epoch, UNKNOWN before, and
+`acquire` returns None then.
 
 A slot family is one ZSET of every live hold, scored by its expiry; a hold's member is the JSON of its
 random part followed by its pools. A take prunes the expired members, counts the live ones per pool,
