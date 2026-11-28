@@ -1,0 +1,7 @@
+claim_id = "affa230ddb194f3195a56d0d7d6434af"
+agent = "Claude ff537025-a5ce-4040-a842-25a274377809"
+role = "builder"
+base = "fc25b35c9f01653473d896b15520b50900b4c97b"
+branch = "claude/issue-135-docs-architecture-md-fits-the-document-s"
+scope = ["docs/ARCHITECTURE.md", "docs/reference.md"]
+opened_commit = "0ae3b858cc1541043962f47a6a35b4450631c0ea"
