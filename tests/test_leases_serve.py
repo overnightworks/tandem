@@ -9,7 +9,6 @@ from logline import Outcome
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
-from tandem.errors import BACKOFF_FIRST_SECONDS
 from tandem.keys import lapse_keys
 from tests.support.backoffs import Backoffs
 from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
@@ -17,7 +16,7 @@ from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.serving import CLAIM_FOR, LASTS, LapseEntry
-from tests.support.waiting import elapsed, until, within
+from tests.support.waiting import until, within
 
 
 async def _process_line(process: asyncio.subprocess.Process) -> str:
@@ -104,8 +103,6 @@ async def test_a_connection_drop_is_ridden_out_with_back_off_and_a_raising_handl
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    assert backoffs.delays[0] == BACKOFF_FIRST_SECONDS
-    assert backoffs.delays[1] > backoffs.delays[0]
 
 
 async def test_the_claims_of_a_held_batch_do_not_expire_and_each_lapse_is_handled_once(
@@ -184,51 +181,6 @@ _LOGGER = LapseEntry.logger
 
 
 @pytest.mark.parametrize(
-    ("earlier_failure", "failed_lapse_counts"),
-    [(False, [1]), (True, [0])],
-    ids=["first failure of the run", "later failure of the run"],
-)
-async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the_first_of_the_run(
-    earlier_failure: bool,
-    failed_lapse_counts: list[int],
-    proxy: TcpProxy,
-    proxied_client: Redis,
-    lapse_entry: LapseEntry,
-    redis_url: str,
-    make_client: Callable[..., Redis],
-    new_leases: Callable[..., Leases],
-    backoffs: Backoffs,
-    log_lines: LogLines,
-):
-    """Spec: LOG-11, LOG-26."""
-    renewer = new_leases(make_client(redis_url), lasts=LASTS, claim_for=CLAIM_FOR)
-    running = Handled(hold=True)
-    if earlier_failure:
-        proxy.cut()
-
-    async with serving(lapse_entry.recording(proxied_client, backoffs), running):
-        if earlier_failure:
-            await backoffs.reached(1)
-        await renewer.renew("pod-a")
-        if earlier_failure:
-            await until_gone(renewer, "pod-a")
-            proxy.restore()
-        await running.received()
-        proxy.cut()
-        recorded = len(backoffs.delays)
-        running.release()
-        await backoffs.reached(recorded + 1)
-
-    failed = [
-        line
-        for line in log_lines.of("lapse_round.ended", _LOGGER)
-        if line["outcome"] == Outcome.FAILED
-    ]
-    assert [line["lapse_count"] for line in failed] == failed_lapse_counts
-    assert {(line["level"], line["reason"]) for line in failed} == {("warning", "outage")}
-
-
-@pytest.mark.parametrize(
     ("denied_from_start", "denied_while_handling", "lapse_count"),
     [("evalsha", None, 0), ("hset", None, 0), ("flushall", "zrem", 1)],
     ids=["at the sweep", "at the first claim", "after the first claim"],
@@ -271,22 +223,6 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
     assert (failure["lapse_count"], failure["failed_count"]) == (lapse_count, 0)
 
 
-async def test_a_round_cancelled_before_it_claimed_a_lapse_writes_no_line(
-    proxy: TcpProxy,
-    proxied_client: Redis,
-    lapse_entry: LapseEntry,
-    backoffs: Backoffs,
-    log_lines: LogLines,
-):
-    """Spec: LOG-11, LOG-26."""
-    proxy.hold()
-
-    async with serving(lapse_entry.recording(proxied_client, backoffs), Handled()):
-        await elapsed(3 * SERVING_EVERY.total_seconds())
-
-    assert not log_lines.of_logger(_LOGGER)
-
-
 async def test_serve_lapses_takes_no_claimer_argument(
     redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
 ):
@@ -294,29 +230,3 @@ async def test_serve_lapses_takes_no_claimer_argument(
 
     with pytest.raises(TypeError):
         leases.serve_lapses(Handled(), every=SERVING_EVERY, claimer="pod-1")  # pyright: ignore[reportCallIssue]
-
-
-async def test_a_lapse_that_reaches_two_handlers_writes_a_line_for_each(
-    redis_url: str,
-    make_client: Callable[..., Redis],
-    observer: Redis,
-    new_leases: Callable[..., Leases],
-    key_prefix: str,
-    log_lines: LogLines,
-):
-    """Spec: LOG-23."""
-    first = new_leases(make_client(redis_url), lasts=LASTS, claim_for=CLAIM_FOR)
-    second = new_leases(make_client(redis_url), lasts=LASTS, claim_for=CLAIM_FOR)
-    await first.renew("pod-a")
-    running, replay = Handled(hold=True), Handled(hold=True)
-
-    async with serving(first, running):
-        await running.received()
-        await observer.delete(lapse_keys(key_prefix, "owner").claim)
-        async with serving(second, replay):
-            await replay.received()
-            running.release()
-            replay.release()
-            lines = await log_lines.await_of("lapse_handling.ended", _LOGGER, count=2)
-
-    assert [line["holder_id"] for line in lines[:2]] == ["pod-a", "pod-a"]

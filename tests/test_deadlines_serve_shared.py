@@ -13,6 +13,7 @@ from tests.support.attempts import Attempts
 from tests.support.backoffs import Backoffs
 from tests.support.deadlines import (
     SERVING_EVERY,
+    ended,
     store_error_behind_a_host_error,
     wait_redis_ms,
 )
@@ -123,6 +124,7 @@ async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_th
     assert recovery["failed_run_count"] == len(backoffs.delays)
     rounds = log_lines.of(entry.round_event, entry.logger)
     assert [line for line in rounds if line["level"] == "warning"] == [failure]
+    assert [line for line in rounds if "failed_run_count" in line] == [recovery]
 
 
 async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_its_failed_rounds(
@@ -175,6 +177,7 @@ async def test_a_cancelled_back_off_writes_no_line_beyond_the_failed_round_befor
 @pytest.mark.parametrize(
     ("raised", "level", "outcome"),
     [(None, "info", Outcome.OK), (ValueError, "error", Outcome.FAILED)],
+    ids=["a handler that returns is info and ok", "a handler that raises is error and failed"],
 )
 async def test_a_handling_writes_one_line_with_its_outcome_and_no_key_or_token(
     entry: ServingEntry,
@@ -233,6 +236,12 @@ def _host_error_raised_from_another() -> Exception:
         (store_error_behind_a_host_error, ValueError, False),
         (_store_error_inside_a_group, ExceptionGroup, False),
         (_host_error_raised_from_another, ValueError, True),
+    ],
+    ids=[
+        "a store error raised directly writes no traceback",
+        "a store error behind a host error writes no traceback",
+        "a store error inside a group writes no traceback",
+        "a host error raised from another writes its traceback",
     ],
 )
 async def test_a_failed_handler_writes_its_traceback_on_its_own_line_unless_a_store_error_is_in_it(
@@ -428,8 +437,8 @@ async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it
         (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
 
     failed = raised is not None
-    expected = ("error", Outcome.FAILED) if failed else ("warning", Outcome.OK)
-    assert (line["level"], line["outcome"]) == expected
+    shown = (line["level"], line["outcome"])
+    assert shown == (("error", Outcome.FAILED) if failed else ("warning", Outcome.OK))
     assert line.get("error_type") == (raised.__name__ if raised else None)
     assert line["claim_kept"] is False
     assert {field: line[field] for field in entry.identity(NAME)} == entry.identity(NAME)
@@ -457,3 +466,102 @@ async def test_a_handling_whose_claim_was_extended_to_its_end_carries_no_claim_k
     assert attempts.results[:2] == [True, True]
     assert (line["level"], line["outcome"]) == ("info", Outcome.OK)
     assert "claim_kept" not in line
+
+
+async def test_a_claim_that_was_deleted_reaches_a_second_handler_and_each_writes_a_handling_line(
+    entry: ServingEntry,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    observer: Redis,
+    log_lines: LogLines,
+):
+    """Spec: LOG-23."""
+    await entry.make_due(make_client(redis_url))
+    running, replay = entry.handler(hold=True), entry.handler(hold=True)
+
+    async with entry.serving(entry.plain(make_client(redis_url)), running):
+        await running.received()
+        await observer.delete(entry.claim_key)
+        async with entry.serving(entry.plain(make_client(redis_url)), replay):
+            await replay.received()
+            running.release()
+            replay.release()
+            lines = await log_lines.await_of(entry.handling_event, entry.logger, count=2)
+
+    assert [{field: line[field] for field in entry.identity(NAME)} for line in lines[:2]] == [
+        entry.identity(NAME)
+    ] * 2
+
+
+async def test_a_round_cancelled_before_it_claimed_writes_no_line(
+    entry: ServingEntry,
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    backoffs: Backoffs,
+    log_lines: LogLines,
+):
+    """Spec: LOG-11, LOG-26."""
+    proxy.hold()
+
+    async with entry.serving(entry.recording(proxied_client, backoffs), entry.handler()):
+        await elapsed(3 * SERVING_EVERY.total_seconds())
+
+    assert not log_lines.of_logger(entry.logger)
+
+
+@pytest.mark.parametrize(
+    ("earlier_failure", "failed_counts"),
+    [(False, [1]), (True, [0])],
+    ids=["first failure of the run", "later failure of the run"],
+)
+async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the_first_of_the_run(
+    entry: ServingEntry,
+    earlier_failure: bool,
+    failed_counts: list[int],
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    backoffs: Backoffs,
+    log_lines: LogLines,
+):
+    """Spec: LOG-11, LOG-26."""
+    client = make_client(redis_url)
+    running = entry.handler(hold=True)
+    if earlier_failure:
+        proxy.cut()
+
+    async with entry.serving(entry.recording(proxied_client, backoffs), running):
+        if earlier_failure:
+            await backoffs.reached(1)
+        await entry.make_due(client)
+        if earlier_failure:
+            await entry.until_claimable(entry.plain(client))
+            proxy.restore()
+        await running.received()
+        proxy.cut()
+        recorded = len(backoffs.delays)
+        running.release()
+        await backoffs.reached(recorded + 1)
+
+    failed = [
+        line
+        for line in log_lines.of(entry.round_event, entry.logger)
+        if line["outcome"] == Outcome.FAILED
+    ]
+    assert [line[entry.count_field] for line in failed] == failed_counts
+    assert {(line["level"], line["reason"]) for line in failed} == {("warning", "outage")}
+
+
+async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the_handler(
+    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis]
+):
+    """Spec: DEADLINE-22, LEASE-17."""
+    await entry.make_due(make_client(redis_url))
+    held = entry.handler(hold=True)
+
+    async with entry.serving(entry.broken_extension(make_client(redis_url)), held) as task:
+        await held.received()
+        failure = await ended(task)
+
+    assert isinstance(failure, RuntimeError)

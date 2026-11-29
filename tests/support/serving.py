@@ -14,9 +14,16 @@ from tandem import Client, Deadlines, Due, Lapse, Leases
 from tandem.keys import deadline_keys, lapse_keys
 from tests.support import deadlines as deadline_support
 from tests.support import leases as lease_support
-from tests.support.attempts import Attempts, ObservedDeadlines, ObservedLeases
+from tests.support.attempts import (
+    Attempts,
+    BrokenExtensionDeadlines,
+    BrokenExtensionLeases,
+    ObservedDeadlines,
+    ObservedLeases,
+)
 from tests.support.backoffs import BackoffRecordingDeadlines, BackoffRecordingLeases, Backoffs
 from tests.support.deadlines import Handler, state_of, wait_redis_ms
+from tests.support.leases import until_gone
 from tests.support.waiting import until
 
 CLAIM_FOR = timedelta(milliseconds=300)
@@ -58,6 +65,10 @@ class ServingEntry[Structure, Item](ABC):
         """The structure whose claim extensions' attempts go to the fixture's `attempts`."""
 
     @abstractmethod
+    def broken_extension(self, client: Client) -> Structure:
+        """The structure whose claim extensions raise an error that is no `StoreError`."""
+
+    @abstractmethod
     def serving(
         self, structure: Structure, handle: Callable[[Item], Awaitable[None]]
     ) -> contextlib.AbstractAsyncContextManager[asyncio.Task[NoReturn]]: ...
@@ -68,6 +79,10 @@ class ServingEntry[Structure, Item](ABC):
     @abstractmethod
     async def make_due(self, client: Client, name: str = NAME) -> None:
         """Arrange that the serving loop finds `name` to handle."""
+
+    @abstractmethod
+    async def until_claimable(self, structure: Structure, name: str = NAME) -> None:
+        """Wait until the item made due is one the serving loop would claim."""
 
     @abstractmethod
     def identity(self, name: str) -> dict[str, str]:
@@ -124,6 +139,11 @@ class DueEntry(ServingEntry[Deadlines, Due]):
             attempts=self._attempts,
         )
 
+    def broken_extension(self, client: Client) -> Deadlines:
+        return BrokenExtensionDeadlines(
+            client, key_prefix=self._key_prefix, kind=KIND, claim_for=CLAIM_FOR
+        )
+
     def serving(
         self, structure: Deadlines, handle: Callable[[Due], Awaitable[None]]
     ) -> contextlib.AbstractAsyncContextManager[asyncio.Task[NoReturn]]:
@@ -134,6 +154,9 @@ class DueEntry(ServingEntry[Deadlines, Due]):
 
     async def make_due(self, client: Client, name: str = NAME) -> None:
         await self.plain(client).set(name, timedelta(0))
+
+    async def until_claimable(self, structure: Deadlines, name: str = NAME) -> None:
+        """A deadline set to zero is due at once."""
 
     def identity(self, name: str) -> dict[str, str]:
         return self.scope
@@ -192,6 +215,11 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
             attempts=self._attempts,
         )
 
+    def broken_extension(self, client: Client) -> Leases:
+        return BrokenExtensionLeases(
+            client, key_prefix=self._key_prefix, family=FAMILY, lasts=LASTS, claim_for=CLAIM_FOR
+        )
+
     def serving(
         self, structure: Leases, handle: Callable[[Lapse], Awaitable[None]]
     ) -> contextlib.AbstractAsyncContextManager[asyncio.Task[NoReturn]]:
@@ -202,6 +230,9 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
 
     async def make_due(self, client: Client, name: str = NAME) -> None:
         await self.plain(client).renew(name)
+
+    async def until_claimable(self, structure: Leases, name: str = NAME) -> None:
+        await until_gone(structure, name)
 
     def identity(self, name: str) -> dict[str, str]:
         return {**self.scope, "holder_id": name}

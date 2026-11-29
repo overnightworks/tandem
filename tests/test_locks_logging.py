@@ -12,38 +12,29 @@ from tests.support.slots import POOL
 
 
 @dataclass(frozen=True)
-class _Call:
-    structure: str  # the fixture that builds the locks or slots
+class _Structure:
+    pick: Callable[[Callable[..., Locks], Callable[..., Slots]], Callable[..., Any]]
     logger: str
     family_field: str
+
+
+_LOCKS = _Structure(lambda new_locks, new_slots: new_locks, "tandem.locks", "lock_family")
+_SLOTS = _Structure(lambda new_locks, new_slots: new_slots, "tandem.slots", "slot_family")
+
+
+@dataclass(frozen=True)
+class _Call:
+    structure: _Structure
     invoke: Callable[[Any], Awaitable[object]]
 
 
 _CALLS = {
-    "lock_acquisition.ended": _Call(
-        "new_locks", "tandem.locks", "lock_family", lambda locks: locks.acquire("job")
-    ),
-    "lock_extension.ended": _Call(
-        "new_locks",
-        "tandem.locks",
-        "lock_family",
-        lambda locks: locks.extend("job", "any generation"),
-    ),
-    "lock_release.ended": _Call(
-        "new_locks",
-        "tandem.locks",
-        "lock_family",
-        lambda locks: locks.release("job", "any generation"),
-    ),
-    "lock_state_read.ended": _Call(
-        "new_locks", "tandem.locks", "lock_family", lambda locks: locks.state("job")
-    ),
-    "slot_take.ended": _Call(
-        "new_slots", "tandem.slots", "slot_family", lambda slots: slots.take({POOL: 1})
-    ),
-    "slot_release.ended": _Call(
-        "new_slots", "tandem.slots", "slot_family", lambda slots: slots.release("any token")
-    ),
+    "lock_acquisition.ended": _Call(_LOCKS, lambda locks: locks.acquire("job")),
+    "lock_extension.ended": _Call(_LOCKS, lambda locks: locks.extend("job", "any generation")),
+    "lock_release.ended": _Call(_LOCKS, lambda locks: locks.release("job", "any generation")),
+    "lock_state_read.ended": _Call(_LOCKS, lambda locks: locks.state("job")),
+    "slot_take.ended": _Call(_SLOTS, lambda slots: slots.take({POOL: 1})),
+    "slot_release.ended": _Call(_SLOTS, lambda slots: slots.release("any token")),
 }
 
 
@@ -59,19 +50,17 @@ async def test_every_lock_or_slot_call_writes_one_line_with_its_outcome(
 ):
     """Spec: LOG-5, LOG-6."""
     case = _CALLS[event]
-    new_structure: Callable[..., Any] = {"new_locks": new_locks, "new_slots": new_slots}[
-        case.structure
-    ]
+    new_structure: Callable[..., Any] = case.structure.pick(new_locks, new_slots)
     refused = new_structure(make_client(await url_denying("evalsha")))
 
     await case.invoke(new_structure(make_client(redis_url)))
     with pytest.raises(StoreError):
         await case.invoke(refused)
 
-    done, failed = log_lines.of(event, case.logger)
+    done, failed = log_lines.of(event, case.structure.logger)
     assert done["level"] == "info"
     assert done["outcome"] == Outcome.OK
     assert failed["level"] == "error"
     assert failed["outcome"] == Outcome.FAILED
     assert failed["error_type"] == StoreError.__name__
-    assert done[case.family_field] == failed[case.family_field]
+    assert done[case.structure.family_field] == failed[case.structure.family_field]

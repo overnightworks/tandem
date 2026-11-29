@@ -26,23 +26,6 @@ LOGGER = DueEntry.logger
 _HOST_LOGGER = "host.handler"
 
 
-async def test_a_key_is_gone_once_its_handler_has_returned(
-    redis_url: str, make_client: Callable[..., Redis], new_deadlines: Callable[..., Deadlines]
-):
-    """Spec: DEADLINE-21, DEADLINE-23."""
-    client = make_client(redis_url)
-    deadlines = new_deadlines(client, claim_for=CLAIM_FOR)
-    await deadlines.set("room-1", timedelta(0))
-    handler = Handler[Due]()
-
-    async def finished() -> bool:
-        return await state_of(client, deadlines, "room-1") is None
-
-    async with serving(deadlines, handler):
-        await handler.received()
-        await until(finished)
-
-
 async def test_a_handler_that_recurs_and_raises_is_not_retried_before_its_next_due(
     redis_url: str,
     make_client: Callable[..., Redis],
@@ -314,26 +297,3 @@ async def test_a_transition_the_handler_made_stands_when_the_loop_is_cancelled(
     assert other.items == []
     assert state is not None
     assert state[0] == "waiting"
-
-
-async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the_handler(
-    redis_url: str,
-    make_client: Callable[..., Redis],
-    new_deadlines: Callable[..., Deadlines],
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Spec: DEADLINE-22."""
-    deadlines = new_deadlines(make_client(redis_url), claim_for=CLAIM_FOR)
-    await deadlines.set("room-1", timedelta(0))
-
-    async def extension_that_breaks(due: Due) -> bool:
-        raise RuntimeError("the extension has a bug")
-
-    monkeypatch.setattr(deadlines, "extend", extension_that_breaks)
-    held = Handler[Due](hold=True)
-
-    async with serving(deadlines, held) as task:
-        await held.received()
-        failure = await ended(task)
-
-    assert isinstance(failure, RuntimeError)

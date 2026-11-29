@@ -67,6 +67,26 @@ class _ObservedLapseQueue(DeadlineQueue):
         return await self._attempts.observed(super().extend(due))
 
 
+class _BrokenExtensionQueue(DeadlineQueue):
+    async def extend(self, due: Due) -> bool:
+        raise RuntimeError("the extension has a bug")
+
+
+class BrokenExtensionLeases(Leases):
+    """`Leases` whose lapse claims' extensions raise an error that is no `StoreError`."""
+
+    def __init__(self, redis: Redis, **options: Any) -> None:
+        super().__init__(redis, **options)
+        self._lapses = _BrokenExtensionQueue(redis, self._lapse_keys, self._lapses.claim_for)
+
+
+class BrokenExtensionDeadlines(Deadlines):
+    """`Deadlines` whose claims' extensions raise an error that is no `StoreError`."""
+
+    async def extend(self, due: Due) -> bool:
+        raise RuntimeError("the extension has a bug")
+
+
 class ObservedLeases(Leases):
     """`Leases` whose lapse claims' extensions go to `attempts`."""
 
