@@ -11,7 +11,11 @@ from tandem import StoreError
 from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.attempts import Attempts
 from tests.support.backoffs import Backoffs
-from tests.support.deadlines import SERVING_EVERY, store_error_behind_a_host_error
+from tests.support.deadlines import (
+    SERVING_EVERY,
+    store_error_behind_a_host_error,
+    wait_redis_ms,
+)
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.serving import (
@@ -19,7 +23,6 @@ from tests.support.serving import (
     LONG_CLAIM_FOR,
     NAME,
     ServingEntry,
-    wait_redis_ms,
 )
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import elapsed

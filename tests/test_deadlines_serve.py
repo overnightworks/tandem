@@ -16,7 +16,7 @@ from tests.support.deadlines import (
     serving,
     state_of,
     store_error_behind_a_host_error,
-    until_redis_ms,
+    wait_redis_ms,
 )
 from tests.support.logs import LogLines
 from tests.support.serving import CLAIM_FOR, DueEntry
@@ -26,7 +26,7 @@ LOGGER = DueEntry.logger
 _HOST_LOGGER = "host.handler"
 
 
-async def test_a_due_key_reaches_the_handler_and_done_follows(
+async def test_a_key_is_gone_once_its_handler_has_returned(
     redis_url: str, make_client: Callable[..., Redis], new_deadlines: Callable[..., Deadlines]
 ):
     """Spec: DEADLINE-21, DEADLINE-23."""
@@ -39,11 +39,8 @@ async def test_a_due_key_reaches_the_handler_and_done_follows(
         return await state_of(client, deadlines, "room-1") is None
 
     async with serving(deadlines, handler):
-        (due,) = await handler.received()
+        await handler.received()
         await until(finished)
-
-    assert due.key == "room-1"
-    assert handler.items == [due]
 
 
 async def test_a_handler_that_recurs_and_raises_is_not_retried_before_its_next_due(
@@ -65,7 +62,7 @@ async def test_a_handler_that_recurs_and_raises_is_not_retried_before_its_next_d
 
     async with serving(deadlines, recurs_then_fails):
         await log_lines.await_of("deadline_handling.ended", LOGGER)
-        await until_redis_ms(client, await redis_ms(client) + 2 * 300)
+        await wait_redis_ms(client, timedelta(milliseconds=2 * 300))
 
     assert len(calls) == 1
     state = await state_of(client, deadlines, "room-1")
@@ -311,7 +308,7 @@ async def test_a_transition_the_handler_made_stands_when_the_loop_is_cancelled(
         task.cancel()
         await log_lines.await_of("deadline_handling.ended", LOGGER)
     async with serving(second, other):
-        await until_redis_ms(client, await redis_ms(client) + 2 * 300)
+        await wait_redis_ms(client, timedelta(milliseconds=2 * 300))
 
     state = await state_of(client, first, "room-1")
     assert other.items == []

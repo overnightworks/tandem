@@ -12,11 +12,7 @@ from tandem import Leases, Liveness
 from tandem.errors import BACKOFF_FIRST_SECONDS
 from tandem.keys import lapse_keys
 from tests.support.backoffs import Backoffs
-from tests.support.deadlines import (
-    SERVING_EVERY,
-    redis_ms,
-    until_redis_ms,
-)
+from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -59,7 +55,7 @@ async def test_the_lapse_of_a_killed_pod_reaches_one_handler_and_another_if_that
         assert await _process_line(claimer) == "HANDLING pod-a"
         handled = Handled()
         async with serving(leases, handled):
-            await until_redis_ms(client, await redis_ms(client) + 1000)
+            await wait_redis_ms(client, timedelta(milliseconds=1000))
             assert handled.items == []
             claimer.send_signal(signal.SIGKILL)
             (lapse,) = await handled.received()
@@ -129,11 +125,11 @@ async def test_the_claims_of_a_held_batch_do_not_expire_and_each_lapse_is_handle
     async with serving(first, running):
         await running.received()
         async with serving(second, other):
-            await until_redis_ms(client, await redis_ms(client) + 3 * 300)
+            await wait_redis_ms(client, timedelta(milliseconds=3 * 300))
             assert other.items == []
             running.release()
             await running.received(3)
-            await until_redis_ms(client, await redis_ms(client) + 3 * 300)
+            await wait_redis_ms(client, timedelta(milliseconds=3 * 300))
 
     assert sorted(lapse.holder for lapse in running.items) == holders
     assert other.items == []
@@ -155,9 +151,9 @@ async def test_a_claim_that_runs_out_leaves_the_handler_running(
     async with serving(leases, running) as task:
         await running.received()
         await observer.delete(lapse_keys(key_prefix, "owner").claim)
-        await until_redis_ms(client, await redis_ms(client) + 300)
+        await wait_redis_ms(client, timedelta(milliseconds=300))
         running.release()
-        await until_redis_ms(client, await redis_ms(client) + 300)
+        await wait_redis_ms(client, timedelta(milliseconds=300))
         assert not task.done()
 
 
@@ -177,15 +173,14 @@ async def test_a_claim_that_cannot_be_extended_for_an_outage_leaves_the_handler_
     async with serving(through_proxy, running) as task:
         await running.received()
         proxy.cut()
-        await until_redis_ms(client, await redis_ms(client) + 300)
+        await wait_redis_ms(client, timedelta(milliseconds=300))
         proxy.restore()
         running.release()
-        await until_redis_ms(client, await redis_ms(client) + 300)
+        await wait_redis_ms(client, timedelta(milliseconds=300))
         assert not task.done()
 
 
 _LOGGER = LapseEntry.logger
-_HOST_LOGGER = "host.handler"
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,7 @@ from tests.support import deadlines as deadline_support
 from tests.support import leases as lease_support
 from tests.support.attempts import Attempts, ObservedDeadlines, ObservedLeases
 from tests.support.backoffs import BackoffRecordingDeadlines, BackoffRecordingLeases, Backoffs
-from tests.support.deadlines import Handler, redis_ms, state_of, until_redis_ms
+from tests.support.deadlines import Handler, state_of, wait_redis_ms
 from tests.support.waiting import until
 
 CLAIM_FOR = timedelta(milliseconds=300)
@@ -25,11 +25,6 @@ LASTS = timedelta(milliseconds=300)
 KIND = "work"
 FAMILY = "owner"
 NAME = "item-1"  # the key or holder a scenario makes due
-
-
-async def wait_redis_ms(client: Redis, span: timedelta) -> None:
-    """Wait until Redis's own clock is `span` further."""
-    await until_redis_ms(client, await redis_ms(client) + int(span.total_seconds() * 1000))
 
 
 class ServingEntry[Structure, Item](ABC):
