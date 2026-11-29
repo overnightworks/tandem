@@ -1,0 +1,7 @@
+claim_id = "0a382cf49aba42509328c860579a67ed"
+agent = "Claude afa39c64-3e0d-4882-a705-4f83412ecc38"
+role = "builder"
+base = "fc25b35c9f01653473d896b15520b50900b4c97b"
+branch = "claude/issue-137-tandem-s-board-declares-the-standing-tes"
+scope = [".aco/board.toml"]
+opened_commit = "f2bf84a886dc3a5d2b89a111861c49117149e783"
