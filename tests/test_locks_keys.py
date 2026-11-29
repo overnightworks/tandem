@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 from redis.asyncio import Redis
 
-from tandem import Deadlines, Leases, Locks
+from tandem import Deadlines, Leases, Locks, Slots
 from tandem.keys import deadline_keys, lapse_keys, lease_keys, lock_keys, wake_channel
 from tests.support.locks import expiry_of
 from tests.support.slots import keys_of
@@ -63,15 +63,20 @@ async def test_a_family_named_like_a_lease_family_or_a_fixed_key_shares_no_key_a
         ("lasts", 30),
     ],
 )
+@pytest.mark.parametrize("structure", [Locks, Slots], ids=["locks", "slots"])
 def test_a_prefix_a_family_or_lasts_that_is_invalid_fails_at_construction_naming_the_argument(
-    make_client: Callable[..., Redis], redis_url: str, argument: str, value: object
+    make_client: Callable[..., Redis],
+    redis_url: str,
+    structure: type[Locks | Slots],
+    argument: str,
+    value: object,
 ):
-    """Spec: LOCK-1."""
+    """Spec: LOCK-1, SLOT-1."""
     arguments = {"key_prefix": "skat", "family": "gpu", "lasts": timedelta(seconds=30)}
     client = make_client(redis_url)
 
     with pytest.raises(ValueError, match=argument):
-        Locks(client, **{**arguments, argument: value})  # pyright: ignore[reportArgumentType] - the case passes a wrong type on purpose
+        structure(client, **{**arguments, argument: value})  # pyright: ignore[reportArgumentType] - the case passes a wrong type on purpose
 
 
 @pytest.mark.parametrize("name", ANY_STRINGS)
