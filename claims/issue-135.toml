@@ -1,5 +1,5 @@
 claim_id = "affa230ddb194f3195a56d0d7d6434af"
-agent = "Claude ff537025-a5ce-4040-a842-25a274377809"
+agent = "Claude afa39c64-3e0d-4882-a705-4f83412ecc38"
 role = "builder"
 base = "fc25b35c9f01653473d896b15520b50900b4c97b"
 branch = "claude/issue-135-docs-architecture-md-fits-the-document-s"
