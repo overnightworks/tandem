@@ -1,0 +1,456 @@
+"""What `serve_due` and `serve_lapses` share through the one serving loop, proved over both."""
+
+import logging
+from collections.abc import Callable
+
+import pytest
+from logline import Outcome, StepTimer
+from redis.asyncio import Redis
+
+from tandem import StoreError
+from tandem.errors import BACKOFF_FIRST_SECONDS
+from tests.support.attempts import Attempts
+from tests.support.backoffs import Backoffs
+from tests.support.deadlines import SERVING_EVERY, store_error_behind_a_host_error
+from tests.support.logs import LogLines
+from tests.support.proxy import TcpProxy
+from tests.support.serving import (
+    CLAIM_FOR,
+    LONG_CLAIM_FOR,
+    NAME,
+    ServingEntry,
+    wait_redis_ms,
+)
+from tests.support.store_failures import StoreFailure
+from tests.support.waiting import elapsed
+
+_HOST_LOGGER = "host.handler"
+
+
+@pytest.fixture(params=["due_entry", "lapse_entry"], ids=["serve_due", "serve_lapses"])
+def entry(request: pytest.FixtureRequest) -> ServingEntry:
+    return request.getfixturevalue(request.param)
+
+
+@pytest.mark.parametrize("count", [1, 25])
+async def test_every_item_that_is_due_reaches_a_handler(
+    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis], count: int
+):
+    """Spec: DEADLINE-21, LEASE-16."""
+    client = make_client(redis_url)
+    names = [f"item-{number}" for number in range(count)]
+    for name in names:
+        await entry.make_due(client, name)
+    handler = entry.handler()
+
+    async with entry.serving(entry.plain(client), handler):
+        await handler.received(count)
+
+    assert sorted(entry.name_of(item) for item in handler.items) == sorted(names)
+
+
+async def test_a_handler_that_runs_past_claim_for_keeps_its_item_from_others_and_done_follows(
+    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis]
+):
+    """Spec: DEADLINE-22, DEADLINE-23, LEASE-17, LEASE-18."""
+    client = make_client(redis_url)
+    first = entry.plain(client)
+    second = entry.plain(make_client(redis_url))
+    await entry.make_due(client)
+    held, other = entry.handler(hold=True), entry.handler()
+
+    async with entry.serving(first, held):
+        await held.received()
+        async with entry.serving(second, other):
+            await wait_redis_ms(client, 3 * CLAIM_FOR)
+            assert other.items == []
+            held.release()
+            await entry.settle(client, first)
+
+    assert len(held.items) == 1
+    assert other.items == []
+
+
+async def test_a_short_outage_is_ridden_out_with_real_waits_and_the_item_is_handled_after_it(
+    entry: ServingEntry,
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+):
+    """Spec: DEADLINE-25, LEASE-20."""
+    handler = entry.handler()
+
+    async with entry.serving(entry.plain(proxied_client), handler):
+        proxy.cut()
+        await proxy.attempts_reached(1)
+        proxy.restore()
+        await entry.make_due(make_client(redis_url))
+        await handler.received()
+
+
+async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_the_acl_is_restored(
+    entry: ServingEntry,
+    refused_store: StoreFailure,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    backoffs: Backoffs,
+    log_lines: LogLines,
+):
+    """Spec: DEADLINE-25, LEASE-20, LOG-29, LOG-11, LOG-26."""
+    structure = entry.recording(refused_store.client, backoffs)
+    await refused_store.begin()
+    await entry.make_due(make_client(redis_url))
+    handler = entry.handler()
+
+    async with entry.serving(structure, handler) as task:
+        await backoffs.reached(3)
+        assert not task.done()
+        await refused_store.end()
+        failure, recovery = await log_lines.await_of(entry.round_event, entry.logger, count=2)
+        assert not task.done()
+        await handler.received()
+
+    assert (failure["level"], failure["outcome"], failure["reason"]) == (
+        "warning",
+        Outcome.FAILED,
+        "refused",
+    )
+    assert (recovery["level"], recovery["outcome"]) == ("info", Outcome.OK)
+    assert recovery["failed_run_count"] == len(backoffs.delays)
+    rounds = log_lines.of(entry.round_event, entry.logger)
+    assert [line for line in rounds if line["level"] == "warning"] == [failure]
+
+
+async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_its_failed_rounds(
+    entry: ServingEntry,
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    backoffs: Backoffs,
+    log_lines: LogLines,
+):
+    """Spec: DEADLINE-25, LOG-29, LOG-11, LOG-26."""
+    proxy.cut()
+
+    async with entry.serving(entry.recording(proxied_client, backoffs), entry.handler()):
+        await backoffs.reached(3)
+        proxy.restore()
+        failure, recovery = await log_lines.await_of(entry.round_event, entry.logger, count=2)
+
+    assert (failure["level"], failure["outcome"], failure["reason"]) == (
+        "warning",
+        Outcome.FAILED,
+        "outage",
+    )
+    assert (failure[entry.count_field], failure["failed_count"]) == (0, 0)
+    assert "failed_run_count" not in failure
+    assert (recovery["level"], recovery["outcome"]) == ("info", Outcome.OK)
+    assert recovery["failed_run_count"] == len(backoffs.delays)
+    assert backoffs.delays[0] == BACKOFF_FIRST_SECONDS
+    assert backoffs.delays[1] > backoffs.delays[0]
+    assert len(log_lines.of(entry.round_event, entry.logger)) == 2
+
+
+async def test_a_cancelled_back_off_writes_no_line_beyond_the_failed_round_before_it(
+    entry: ServingEntry,
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    held_backoffs: Backoffs,
+    log_lines: LogLines,
+):
+    """Spec: LOG-29, LOG-11, LOG-26."""
+    proxy.cut()
+
+    async with entry.serving(entry.recording(proxied_client, held_backoffs), entry.handler()):
+        await held_backoffs.reached(1)
+
+    assert [line["outcome"] for line in log_lines.of(entry.round_event, entry.logger)] == [
+        Outcome.FAILED
+    ]
+
+
+@pytest.mark.parametrize(
+    ("raised", "level", "outcome"),
+    [(None, "info", Outcome.OK), (ValueError, "error", Outcome.FAILED)],
+)
+async def test_a_handling_writes_one_line_with_its_outcome_and_no_key_or_token(
+    entry: ServingEntry,
+    raised: type[Exception] | None,
+    level: str,
+    outcome: Outcome,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogLines,
+):
+    """Spec: LOG-28, LOG-22, LOG-10, LOG-18."""
+    client = make_client(redis_url)
+    await entry.make_due(client)
+    handler = entry.handler()
+
+    async def handle(item: object) -> None:
+        await handler(item)
+        if raised is not None:
+            raise raised("the handler fails")
+
+    async with entry.serving(entry.plain(client), handle):
+        (line, *_) = await log_lines.await_of(entry.handling_event, entry.logger)
+
+    assert line["level"] == level
+    assert line["outcome"] == outcome
+    assert {field: line[field] for field in entry.identity(NAME)} == entry.identity(NAME)
+    assert line["duration_ms"] >= 0
+    assert line.get("error_type") == (raised.__name__ if raised else None)
+    assert "exception" not in line
+    for secret in entry.unlogged(handler.items[0]):
+        log_lines.assert_none_holds(secret)
+
+
+def _store_error_raised_directly() -> Exception:
+    return StoreError("a refusal naming the store")
+
+
+def _store_error_inside_a_group() -> Exception:
+    return ExceptionGroup("the host's tasks failed", [StoreError("a refusal naming the store")])
+
+
+def _host_error_raised_from_another() -> Exception:
+    try:
+        try:
+            raise KeyError("the host's own failure")
+        except KeyError as first:
+            raise ValueError("the host gave up") from first
+    except ValueError as wrapped:
+        return wrapped
+
+
+@pytest.mark.parametrize(
+    ("failure", "error_type", "writes_traceback"),
+    [
+        (_store_error_raised_directly, StoreError, False),
+        (store_error_behind_a_host_error, ValueError, False),
+        (_store_error_inside_a_group, ExceptionGroup, False),
+        (_host_error_raised_from_another, ValueError, True),
+    ],
+)
+async def test_a_failed_handler_writes_its_traceback_on_its_own_line_unless_a_store_error_is_in_it(
+    entry: ServingEntry,
+    failure: Callable[[], Exception],
+    error_type: type[Exception],
+    writes_traceback: bool,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogLines,
+):
+    """Spec: LOG-30, LOG-28, LOG-10, LOG-25."""
+    client = make_client(redis_url)
+    await entry.make_due(client)
+
+    async def handle(item: object) -> None:
+        raise failure()
+
+    async with entry.serving(entry.plain(client), handle):
+        await log_lines.await_of(entry.handling_event, entry.logger)
+
+    # Both lines are written without a suspension between them, so one snapshot holds both.
+    handling = log_lines.of(entry.handling_event, entry.logger)
+    tracebacks = log_lines.of(entry.failed_event, entry.logger)
+    assert {line["error_type"] for line in handling} == {error_type.__name__}
+    assert not [line for line in handling if "exception" in line]
+    assert len(tracebacks) == (len(handling) if writes_traceback else 0)
+    for line in tracebacks:
+        assert line["level"] == "error"
+        assert line["error_type"] == error_type.__name__
+        assert {field: line[field] for field in entry.identity(NAME)} == entry.identity(NAME)
+        assert "Traceback" in line["exception"]
+    log_lines.assert_none_holds("a refusal naming the store")
+
+
+async def test_each_handling_has_its_own_trace_and_the_steps_of_its_handler_hang_under_it(
+    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis], log_lines: LogLines
+):
+    """Spec: DEADLINE-24, LEASE-19, LOG-27."""
+    client = make_client(redis_url)
+    await entry.make_due(client, "item-1")
+    await entry.make_due(client, "item-2")
+
+    async def handle(item: object) -> None:
+        async with StepTimer("host_call.ended", logging.getLogger(_HOST_LOGGER)):
+            pass
+
+    async with entry.serving(entry.plain(client), handle):
+        handling = await log_lines.await_of(entry.handling_event, entry.logger, count=2)
+        rounds = await log_lines.await_of(entry.round_event, entry.logger)
+
+    steps = log_lines.of("host_call.ended", _HOST_LOGGER)
+    handling_traces = {line["trace_id"] for line in handling}
+    assert None not in handling_traces
+    assert len(handling_traces) == len(handling)
+    assert handling_traces.isdisjoint(line["trace_id"] for line in rounds)
+    assert None not in {line["trace_id"] for line in rounds}
+    for line in handling:
+        (step,) = [step for step in steps if step["trace_id"] == line["trace_id"]]
+        assert step.get("parent_span_id") == line.get("span_id")
+
+
+@pytest.mark.parametrize(
+    ("raised", "failed_count"),
+    [(None, 0), (ValueError, 1)],
+    ids=["a handled item", "a failed item counts in failed_count"],
+)
+async def test_a_round_claiming_nothing_writes_no_line_and_one_that_did_writes_its_counts(
+    entry: ServingEntry,
+    raised: type[Exception] | None,
+    failed_count: int,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogLines,
+):
+    """Spec: LOG-29, LOG-11, LOG-26."""
+    client = make_client(redis_url)
+
+    async def handle(item: object) -> None:
+        if raised is not None:
+            raise raised("the handler fails")
+
+    async with entry.serving(entry.plain(client), handle):
+        await elapsed(5 * SERVING_EVERY.total_seconds())
+        assert not log_lines.of(entry.round_event, entry.logger)
+        await entry.make_due(client)
+        await log_lines.await_of(entry.round_event, entry.logger)
+
+    rounds = log_lines.of(entry.round_event, entry.logger)
+    first = rounds[0]
+    assert (first["level"], first["outcome"]) == ("info", Outcome.OK)
+    assert (first[entry.count_field], first["failed_count"]) == (1, failed_count)
+    assert {field: first[field] for field in entry.scope} == entry.scope
+    assert first["duration_ms"] >= 0
+    assert all(line[entry.count_field] > 0 for line in rounds)
+    assert not [line for line in rounds if "failed_run_count" in line]
+
+
+@pytest.mark.parametrize("claim_lost", [False, True], ids=["claim kept", "claim lost"])
+async def test_a_cancelled_handling_and_round_are_written_as_cancelled_without_claim_kept(
+    entry: ServingEntry,
+    claim_lost: bool,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    observer: Redis,
+    attempts: Attempts,
+    log_lines: LogLines,
+):
+    """Spec: LOG-28, LOG-29, LOG-22, LOG-10, LOG-11, LOG-18."""
+    await entry.make_due(make_client(redis_url))
+    held = entry.handler(hold=True)
+
+    async with entry.serving(
+        entry.observed(make_client(redis_url), claim_for=LONG_CLAIM_FOR), held
+    ) as task:
+        await held.received()
+        if claim_lost:
+            await observer.delete(entry.claim_key)
+            await attempts.until_unsuccessful()
+        task.cancel()
+        (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
+        (round_line,) = await log_lines.await_of(entry.round_event, entry.logger)
+
+    assert line["outcome"] == Outcome.CANCELLED
+    assert {field: line[field] for field in entry.identity(NAME)} == entry.identity(NAME)
+    assert "claim_kept" not in line
+    assert (round_line["level"], round_line["outcome"]) == ("info", Outcome.CANCELLED)
+    assert (round_line[entry.count_field], round_line["failed_count"]) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("handled_after_the_claim_may_have_run_out", "level"),
+    [(True, "warning"), (False, "info")],
+    ids=["handle ends after the claim may have run out", "handle ends while the claim surely runs"],
+)
+async def test_a_failed_extension_marks_the_claim_not_kept_only_once_it_may_have_run_out(
+    entry: ServingEntry,
+    handled_after_the_claim_may_have_run_out: bool,
+    level: str,
+    store_failure: StoreFailure,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    attempts: Attempts,
+    log_lines: LogLines,
+):
+    """Spec: LOG-28, DEADLINE-22, LOG-10, LEASE-17."""
+    await entry.make_due(make_client(redis_url))
+    held = entry.handler(hold=True)
+
+    async with entry.serving(entry.observed(store_failure.client, claim_for=LONG_CLAIM_FOR), held):
+        await held.received()
+        await store_failure.begin()
+        await attempts.until_unsuccessful()
+        if handled_after_the_claim_may_have_run_out:
+            await elapsed(LONG_CLAIM_FOR.total_seconds())
+            assert attempts.unsuccessful_count == 1
+        held.release()
+        (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
+
+    assert (line["level"], line["outcome"]) == (level, Outcome.OK)
+    assert {field: line[field] for field in entry.identity(NAME)} == entry.identity(NAME)
+    assert line.get("claim_kept") == (False if handled_after_the_claim_may_have_run_out else None)
+
+
+@pytest.mark.parametrize("raised", [None, RuntimeError], ids=["returning", "raising"])
+async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it_returns_or_raises(
+    entry: ServingEntry,
+    raised: type[Exception] | None,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    observer: Redis,
+    attempts: Attempts,
+    log_lines: LogLines,
+):
+    """Spec: LOG-28, LOG-22, LOG-10."""
+    await entry.make_due(make_client(redis_url))
+    held = entry.handler(hold=True)
+
+    async def handle(item: object) -> None:
+        await held(item)
+        if raised is not None:
+            raise raised("the handler fails")
+
+    async with entry.serving(
+        entry.observed(make_client(redis_url), claim_for=LONG_CLAIM_FOR), handle
+    ):
+        (item,) = await held.received()
+        await observer.delete(entry.claim_key)
+        await attempts.until_unsuccessful()
+        await elapsed(LONG_CLAIM_FOR.total_seconds() / 2)  # 1.5 extension intervals
+        assert attempts.unsuccessful_count == 1
+        held.release()
+        (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
+
+    failed = raised is not None
+    expected = ("error", Outcome.FAILED) if failed else ("warning", Outcome.OK)
+    assert (line["level"], line["outcome"]) == expected
+    assert line.get("error_type") == (raised.__name__ if raised else None)
+    assert line["claim_kept"] is False
+    assert {field: line[field] for field in entry.identity(NAME)} == entry.identity(NAME)
+    for secret in entry.unlogged(item):
+        log_lines.assert_none_holds(secret)
+
+
+async def test_a_handling_whose_claim_was_extended_to_its_end_carries_no_claim_kept(
+    entry: ServingEntry,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    attempts: Attempts,
+    log_lines: LogLines,
+):
+    """Spec: LOG-28, LOG-10."""
+    await entry.make_due(make_client(redis_url))
+    held = entry.handler(hold=True)
+
+    async with entry.serving(entry.observed(make_client(redis_url)), held):
+        await held.received()
+        await attempts.reached(2)
+        held.release()
+        (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
+
+    assert attempts.results[:2] == [True, True]
+    assert (line["level"], line["outcome"]) == ("info", Outcome.OK)
+    assert "claim_kept" not in line
