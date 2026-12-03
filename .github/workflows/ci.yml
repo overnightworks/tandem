@@ -68,9 +68,11 @@ jobs:
         run: uv venv --python 3.14
 
       - name: Install the lowest declared versions
+        # runtime-install: a lowest-direct resolution tests the declared floors, so no lockfile can supply it.
         run: uv pip install --resolution lowest-direct -e . --group dev # NOSONAR(S8541,S8544) the project builds itself from this checkout and lowest-direct resolves the declared floors on purpose so it has no lock
 
       - name: Install the declared logline floor
+        # runtime-install: the logline floor is a git tag that is on no index and in no lockfile.
         run: uv pip install "overnightworks-logline @ git+https://github.com/overnightworks/logline@v0.4.0" # NOSONAR(S8541,S8544) logline is not on an index, so the floor the range declares comes from its git tag; the dev group's source pins the newer end
 
       - name: Tests against a throwaway Redis
@@ -83,7 +85,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: overnightworks/quality/.github/workflows/gate.yml@c4e75830ac6581f5216cda127eee4c0b026e6822 # v0.28.0
+    uses: overnightworks/quality/.github/workflows/gate.yml@2cadc6f59916cd585dbfb7e842824c77867fbf83 # v0.30.0
     with:
       coverage-artifact: coverage
     secrets:
