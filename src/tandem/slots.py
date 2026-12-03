@@ -1,20 +1,18 @@
 """Slots: a counted hold, at most N live holders per pool across pods, expiring on Redis TIME."""
 
 import logging
-import secrets
 from collections.abc import Mapping
 from datetime import timedelta
 
 from logline import StepTimer
 
 from tandem.client import Client
-from tandem.deadlines import checked_span, milliseconds
 from tandem.keys import slot_key
-from tandem.script import Script
+from tandem.script import ScriptFamily, fresh_token
+from tandem.spans import checked_span, milliseconds
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-_TOKEN_BYTES = 16  # 128 random bits per hold
 
 # The family key expires with its latest hold, whichever pod's `lasts` set it, so no hold is dropped
 # early and the key never outlives its last hold. An expiry in the past deletes the key.
@@ -87,12 +85,9 @@ class Slots:
         `key_prefix` and `family` are each one segment (`checked_segment`) and `lasts` is a positive
         `timedelta`.
         """
-        self._redis = redis
         self._family = family
         self._lasts_ms = milliseconds(checked_span(lasts, argument="lasts"))
-        self._key = slot_key(key_prefix, family)
-        self._take = Script(redis, _TAKE)
-        self._release = Script(redis, _RELEASE)
+        self._scripts = ScriptFamily(redis, [slot_key(key_prefix, family)])
 
     async def take(self, limits: Mapping[str, int]) -> str | None:
         """Hold one slot in every pool of `limits`, which maps a pool to its cap, or in none.
@@ -105,12 +100,12 @@ class Slots:
         for at most `lasts`.
         """
         _check_limits(limits)
-        arguments: list[str | int | bytes] = [self._lasts_ms, secrets.token_hex(_TOKEN_BYTES)]
+        arguments: list[str | int | bytes] = [self._lasts_ms, fresh_token()]
         for pool, cap in limits.items():
             arguments += [pool, cap]
         async with self._step("slot_take.ended"):
-            reply = await self._take.run([self._key], arguments)
-        return None if reply is None else self._redis.get_encoder().decode(reply, force=True)
+            reply = await self._scripts.run(_TAKE, *arguments)
+        return None if reply is None else self._scripts.text(reply)
 
     async def release(self, token: str) -> bool:
         """End the hold of `token` in all its pools; True only when the hold was live.
@@ -119,7 +114,7 @@ class Slots:
         release that succeeded as False.
         """
         async with self._step("slot_release.ended"):
-            reply = await self._release.run([self._key], [token])
+            reply = await self._scripts.run(_RELEASE, token)
         return reply == 1
 
     def _step(self, event: str) -> StepTimer:

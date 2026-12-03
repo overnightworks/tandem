@@ -26,3 +26,16 @@ source_modules =
     tandem
 forbidden_modules =
     structlog
+
+[importlinter:contract:tandem-module-layers]
+name = tandem modules import only downward
+type = layers
+containers =
+    tandem
+layers =
+    locks
+    leases
+    deadlines | slots | testing
+    wake
+    script
+    spans | errors | keys | lua | client

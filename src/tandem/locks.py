@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import logging
-import secrets
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -13,20 +12,14 @@ from typing import cast
 from logline import StepTimer
 
 from tandem.client import Client
-from tandem.deadlines import (
-    checked_every,
-    checked_span,
-    milliseconds,
-    paused_until_stopped,
-    repeat_until_stopped,
-)
+from tandem.deadlines import paused_until_stopped, repeat_until_stopped
 from tandem.keys import LockKeys, lock_keys
 from tandem.leases import Liveness, finished_despite_cancellation
-from tandem.script import Script
+from tandem.script import ScriptFamily, fresh_token
+from tandem.spans import checked_every, checked_span, milliseconds
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-_TOKEN_BYTES = 16  # 128 random bits per generation
 _EXPIRED_BATCH = 10  # expired entries removed by each acquire, so abandoned names leave in time
 
 # Every script runs this first: `TIME`, the epoch (set only when absent) and the lock state are one
@@ -41,6 +34,11 @@ local function held_by(generation)
   return state and state[1] == 'held' and state[2] == generation
 end
 """
+
+
+def _key_names(keys: LockKeys) -> list[str]:
+    return [keys.epoch, keys.expiry, keys.generation]
+
 
 # ARGV: a fresh generation, the most expired entries to remove. Replies the generation of the lock
 # that started, or of the one a replay finds already started under it; else nil.
@@ -158,15 +156,10 @@ class Locks:
         same `lasts`. `key_prefix` and `family` are each one segment (`checked_segment`) and `lasts`
         is a positive `timedelta`.
         """
-        self._redis = redis
         self._family = family
         self._lasts = checked_span(lasts, argument="lasts")
         self._keys = lock_keys(key_prefix, family)
-        self._lasts_ms = milliseconds(lasts)
-        self._acquire = Script(redis, _ACQUIRE)
-        self._extend = Script(redis, _EXTEND)
-        self._release = Script(redis, _RELEASE)
-        self._state = Script(redis, _STATE)
+        self._scripts = ScriptFamily(redis, _key_names(self._keys), milliseconds(lasts))
 
     @property
     def keys(self) -> LockKeys:
@@ -185,12 +178,10 @@ class Locks:
         `lasts` have passed since the epoch. A reply lost under the client's `Retry` replays the
         script with the same generation, which then returns it.
         """
-        generation = secrets.token_hex(_TOKEN_BYTES)
+        generation = fresh_token()
         async with self._step("lock_acquisition.ended"):
-            reply = await self._acquire.run(
-                self._key_names(), self._arguments(name, generation, _EXPIRED_BATCH)
-            )
-        return None if reply is None else self._text(reply)
+            reply = await self._scripts.run(_ACQUIRE, name, generation, _EXPIRED_BATCH)
+        return None if reply is None else self._scripts.text(reply)
 
     async def extend(self, name: str, generation: str) -> bool:
         """Keep the live lock of `generation` for another `lasts`; else change nothing."""
@@ -198,7 +189,7 @@ class Locks:
             return await self._extend_untimed(name, generation)
 
     async def _extend_untimed(self, name: str, generation: str) -> bool:
-        return await self._acted(self._extend, name, generation)
+        return await self._scripts.run(_EXTEND, name, generation) == 1
 
     async def release(self, name: str, generation: str) -> bool:
         """End the live lock of `generation`; else change nothing.
@@ -209,7 +200,7 @@ class Locks:
             return await self._release_untimed(name, generation)
 
     async def _release_untimed(self, name: str, generation: str) -> bool:
-        return await self._acted(self._release, name, generation)
+        return await self._scripts.run(_RELEASE, name, generation) == 1
 
     def held(
         self, name: str, generation: str, *, every: timedelta, cancel_on_loss: bool = True
@@ -318,7 +309,7 @@ class Locks:
     async def state(self, name: str) -> LockState:
         """Whether `name` is held (ALIVE), free (GONE), or unsettled after a restart (UNKNOWN)."""
         async with self._step("lock_state_read.ended"):
-            reply = await self._state.run(self._key_names(), self._arguments(name))
+            reply = await self._scripts.run(_STATE, name)
         if reply is None:
             return LockState(Liveness.GONE, None, None)
         _, *held = cast(list[object], reply)
@@ -326,22 +317,10 @@ class Locks:
             return LockState(Liveness.UNKNOWN, None, None)
         generation, remaining_ms = held
         return LockState(
-            Liveness.ALIVE, self._text(generation), timedelta(milliseconds=cast(int, remaining_ms))
+            Liveness.ALIVE,
+            self._scripts.text(generation),
+            timedelta(milliseconds=cast(int, remaining_ms)),
         )
-
-    async def _acted(self, script: Script, name: str, generation: str) -> bool:
-        """Whether `script` acted on the live lock of `generation`."""
-        reply = await script.run(self._key_names(), self._arguments(name, generation))
-        return reply == 1
 
     def _step(self, event: str) -> StepTimer:
         return StepTimer(event, logger, lock_family=self._family)
-
-    def _key_names(self) -> list[str]:
-        return [self._keys.epoch, self._keys.expiry, self._keys.generation]
-
-    def _arguments(self, *rest: str | int) -> list[str | int | bytes]:
-        return [self._lasts_ms, *rest]
-
-    def _text(self, value: object) -> str:
-        return self._redis.get_encoder().decode(value, force=True)

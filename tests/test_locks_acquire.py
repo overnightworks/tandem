@@ -5,8 +5,8 @@ from datetime import timedelta
 from redis.asyncio import Redis
 
 from tandem import Liveness, Locks, LockState
-from tandem.deadlines import milliseconds
 from tandem.keys import lock_keys
+from tandem.spans import milliseconds
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.waiting import until

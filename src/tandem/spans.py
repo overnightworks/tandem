@@ -1,0 +1,24 @@
+"""Spans: the checks and the Redis millisecond form of the `timedelta`s a host passes."""
+
+import math
+from datetime import timedelta
+
+_MILLISECOND = timedelta(milliseconds=1)
+
+
+def checked_every(every: timedelta, lasts: timedelta) -> timedelta:
+    """Return `every` when it is a positive timedelta below `lasts`, else raise ValueError."""
+    if checked_span(every, argument="every") >= lasts:
+        raise ValueError(f"every must be below lasts ({lasts}), got {every!r}")
+    return every
+
+
+def checked_span(value: timedelta, *, argument: str) -> timedelta:
+    """Return `value` when it is a positive timedelta, else raise ValueError naming the argument."""
+    if not isinstance(value, timedelta) or value <= timedelta(0):
+        raise ValueError(f"{argument} must be a positive timedelta, got {value!r}")
+    return value
+
+
+def milliseconds(span: timedelta) -> int:
+    return math.ceil(span / _MILLISECOND)

@@ -14,7 +14,6 @@ from redis import exceptions as redis_errors
 from redis.asyncio.client import PubSub
 
 from tandem.client import Client
-from tandem.deadlines import checked_span
 from tandem.errors import (
     BACKOFF_FIRST_SECONDS,
     FailureReason,
@@ -24,6 +23,7 @@ from tandem.errors import (
     store_error,
 )
 from tandem.keys import wake_channel
+from tandem.spans import checked_span
 
 logger: logging.Logger = logging.getLogger(__name__)
 

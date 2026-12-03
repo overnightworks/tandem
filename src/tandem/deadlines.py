@@ -3,8 +3,6 @@
 import asyncio
 import contextlib
 import logging
-import math
-import secrets
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -15,16 +13,20 @@ from logline import StepTimer, unit_trace
 from tandem.client import Client
 from tandem.errors import BACKOFF_FIRST_SECONDS, StoreError, failure_reason, next_backoff
 from tandem.keys import DeadlineKeys, deadline_keys
-from tandem.script import Script
+from tandem.script import ScriptFamily, fresh_token
+from tandem.spans import checked_span, milliseconds
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-_MILLISECOND = timedelta(milliseconds=1)
-_TOKEN_BYTES = 16  # 128 random bits per claim
 _BATCH = 8  # keys claimed at once, so a claim does not run out while its batch waits
 _CLAIM_EXTENSIONS_PER_CLAIM = 3
 
 _KEYS = "local keys = {due = KEYS[1], claimed = KEYS[2], claim = KEYS[3]}\n"
+
+
+def _key_names(keys: DeadlineKeys) -> list[str]:
+    return [keys.due, keys.claimed, keys.claim]
+
 
 _SET = _KEYS + "tandem.deadline_set(keys, ARGV[1], ARGV[2])"
 
@@ -118,16 +120,9 @@ class DeadlineQueue:
     uses them for its lapse queue."""
 
     def __init__(self, redis: Client, keys: DeadlineKeys, claim_for: timedelta) -> None:
-        self._redis = redis
         self._keys = keys
         self._claim_for = checked_span(claim_for, argument="claim_for")
-        self._set = Script(redis, _SET)
-        self._arm = Script(redis, _ARM)
-        self._recur = Script(redis, _RECUR)
-        self._cancel = Script(redis, _CANCEL)
-        self._claim_due = Script(redis, _CLAIM_DUE)
-        self._extend = Script(redis, _EXTEND)
-        self._done = Script(redis, _DONE)
+        self._scripts = ScriptFamily(redis, _key_names(keys))
 
     @property
     def claim_for(self) -> timedelta:
@@ -141,53 +136,43 @@ class DeadlineQueue:
 
     async def set(self, key: str, due_in: timedelta) -> None:
         """Make `key` come due `due_in` from now on Redis TIME; a claim on `key` is invalidated."""
-        await self._set.run(self._key_names(), [key, milliseconds(due_in)])
+        await self._scripts.run(_SET, key, milliseconds(due_in))
 
     async def arm(self, key: str, due_in: timedelta) -> bool:
         """Make `key` come due `due_in` from now on Redis TIME only when it neither waits nor is
         claimed; True when this call's script armed it. A retry cannot tell a replay from a new
         call."""
-        return await self._arm.run(self._key_names(), [key, milliseconds(due_in)]) == 1
+        return await self._scripts.run(_ARM, key, milliseconds(due_in)) == 1
 
     async def recur(self, due: Due, due_in: timedelta) -> bool:
         """Finish the claim and make its key come due `due_in` from now in one step; False, with
         nothing changed, once the claim's token is gone."""
-        reply = await self._recur.run(self._key_names(), [due.key, due.claim, milliseconds(due_in)])
+        reply = await self._scripts.run(_RECUR, due.key, due.claim, milliseconds(due_in))
         return reply == 1
 
     async def cancel(self, key: str) -> bool:
         """Remove `key`, waiting or claimed; True when there was something to remove."""
-        return await self._cancel.run(self._key_names(), [key]) == 1
+        return await self._scripts.run(_CANCEL, key) == 1
 
     async def claim_due(self, *, limit: int) -> list[Due]:
         """Claim up to `limit` due keys or keys whose claim expired, each under a fresh token."""
         if limit < 1:
             raise ValueError(f"limit must be at least 1, got {limit!r}")
-        tokens = [secrets.token_hex(_TOKEN_BYTES) for _ in range(limit)]
-        reply = await self._claim_due.run(
-            self._key_names(), [limit, milliseconds(self._claim_for), *tokens]
-        )
-        pairs = [self._text(item) for item in cast(list[object], reply)]
+        tokens = [fresh_token() for _ in range(limit)]
+        reply = await self._scripts.run(_CLAIM_DUE, limit, milliseconds(self._claim_for), *tokens)
+        pairs = [self._scripts.text(item) for item in cast(list[object], reply)]
         return [
             Due(key=key, claim=token) for key, token in zip(pairs[::2], pairs[1::2], strict=True)
         ]
 
     async def extend(self, due: Due) -> bool:
         """Hold the claim for another `claim_for`; False once its token is gone or it expired."""
-        reply = await self._extend.run(
-            self._key_names(), [due.key, due.claim, milliseconds(self._claim_for)]
-        )
+        reply = await self._scripts.run(_EXTEND, due.key, due.claim, milliseconds(self._claim_for))
         return reply == 1
 
     async def done(self, due: Due) -> bool:
         """Finish the claim; False once its token is gone."""
-        return await self._done.run(self._key_names(), [due.key, due.claim]) == 1
-
-    def _key_names(self) -> list[str]:
-        return [self._keys.due, self._keys.claimed, self._keys.claim]
-
-    def _text(self, value: object) -> str:
-        return self._redis.get_encoder().decode(value, force=True)
+        return await self._scripts.run(_DONE, due.key, due.claim) == 1
 
 
 class Deadlines(DeadlineQueue):
@@ -540,21 +525,3 @@ class _Serving:
             claim.surely_until = extension_began_at + self._claim_seconds
         else:
             claim.lost = True
-
-
-def checked_every(every: timedelta, lasts: timedelta) -> timedelta:
-    """Return `every` when it is a positive timedelta below `lasts`, else raise ValueError."""
-    if checked_span(every, argument="every") >= lasts:
-        raise ValueError(f"every must be below lasts ({lasts}), got {every!r}")
-    return every
-
-
-def checked_span(value: timedelta, *, argument: str) -> timedelta:
-    """Return `value` when it is a positive timedelta, else raise ValueError naming the argument."""
-    if not isinstance(value, timedelta) or value <= timedelta(0):
-        raise ValueError(f"{argument} must be a positive timedelta, got {value!r}")
-    return value
-
-
-def milliseconds(span: timedelta) -> int:
-    return math.ceil(span / _MILLISECOND)

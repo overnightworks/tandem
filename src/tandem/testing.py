@@ -9,9 +9,9 @@ from typing import NamedTuple
 from logline import current_traceparent
 from redis.asyncio import Redis
 
-from tandem.deadlines import checked_span, milliseconds
 from tandem.errors import StoreError
 from tandem.keys import epoch_key
+from tandem.spans import checked_span, milliseconds
 from tandem.wake import Following, Resubscribed, Wake
 
 __all__ = [
