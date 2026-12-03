@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 
 from tandem import Liveness, LockLost, Locks, StoreError
 from tests.support.deadlines import redis_ms, until_redis_ms
-from tests.support.keeping import EVERY, LASTS, LONG_EVERY, LONG_LASTS
+from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS
 from tests.support.locks import FAMILY, wipe
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -19,7 +19,6 @@ from tests.support.store_failures import StoreFailure
 from tests.support.waiting import BOUND_SECONDS, elapsed, within
 
 _LOGGER = "tandem.locks"
-NAME = "job-7f3a"
 
 
 async def _never() -> None:
@@ -73,7 +72,7 @@ async def _extension_in_flight(proxy: TcpProxy) -> None:
 
 
 async def _acquired(locks: Locks) -> str:
-    generation = await locks.acquire(NAME)
+    generation = await locks.acquire(LOCK_NAME)
     assert generation is not None
     return generation
 
@@ -84,13 +83,13 @@ async def test_held_extends_before_its_block_runs_then_every_every_and_releases_
     """Spec: LOCK-12, LOG-36."""
     generation = await _acquired(pod)
 
-    async with pod.held(NAME, generation, every=EVERY):
+    async with pod.held(LOCK_NAME, generation, every=EVERY):
         assert len(log_lines.of("lock_extension.ended", _LOGGER)) == 1
         two_lasts_ms = 2 * LASTS // timedelta(milliseconds=1)
         await until_redis_ms(observer, await redis_ms(observer) + two_lasts_ms)
-        assert (await pod.state(NAME)).generation == generation
+        assert (await pod.state(LOCK_NAME)).generation == generation
 
-    assert (await pod.state(NAME)).liveness is Liveness.GONE
+    assert (await pod.state(LOCK_NAME)).liveness is Liveness.GONE
     assert len(log_lines.of("lock_extension.ended", _LOGGER)) == 1
     assert len(log_lines.of("lock_release.ended", _LOGGER)) == 1
     assert not log_lines.of("lock_keeping.ended", _LOGGER)
@@ -106,7 +105,7 @@ async def test_every_that_is_not_a_positive_timedelta_below_lasts_raises_at_the_
 ):
     """Spec: LOCK-13."""
     with pytest.raises(ValueError, match="every"):
-        pod.held(NAME, "any generation", every=every)
+        pod.held(LOCK_NAME, "any generation", every=every)
 
 
 @pytest.mark.parametrize("cancel_on_loss", [True, False])
@@ -116,7 +115,7 @@ async def test_an_entry_with_a_generation_that_is_not_live_raises_lock_lost_and_
     """Spec: LOCK-14."""
     holder = await _acquired(pod)
 
-    entering = pod.held(NAME, "not the holder's", every=EVERY, cancel_on_loss=cancel_on_loss)
+    entering = pod.held(LOCK_NAME, "not the holder's", every=EVERY, cancel_on_loss=cancel_on_loss)
     body_ran = False
 
     async def enter() -> None:
@@ -128,7 +127,7 @@ async def test_an_entry_with_a_generation_that_is_not_live_raises_lock_lost_and_
         await enter()
 
     assert not body_ran
-    assert (await pod.state(NAME)).generation == holder
+    assert (await pod.state(LOCK_NAME)).generation == holder
 
 
 async def test_a_refusal_at_the_entry_raises_store_error_and_the_body_does_not_run(
@@ -136,7 +135,7 @@ async def test_a_refusal_at_the_entry_raises_store_error_and_the_body_does_not_r
 ):
     """Spec: LOCK-14."""
     entering = new_locks(make_client(url_with_wrong_password), lasts=LASTS).held(
-        NAME, "any generation", every=EVERY
+        LOCK_NAME, "any generation", every=EVERY
     )
     body_ran = False
 
@@ -159,7 +158,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_with_lock_lost_and_releases_
     task = asyncio.current_task()
     assert task is not None
 
-    entering = pod.held(NAME, generation, every=EVERY)
+    entering = pod.held(LOCK_NAME, generation, every=EVERY)
 
     async def block_that_loses_its_lock() -> None:
         async with entering:
@@ -175,7 +174,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_with_lock_lost_and_releases_
     assert (line["level"], line["lock_family"]) == ("warning", FAMILY)
     assert not log_lines.of("lock_release.ended", _LOGGER)
     log_lines.assert_none_holds(generation)
-    log_lines.assert_none_holds(NAME)
+    log_lines.assert_none_holds(LOCK_NAME)
 
 
 @pytest.mark.parametrize(
@@ -210,7 +209,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
     assert task is not None
 
     async def block() -> None:
-        async with pod.held(NAME, generation, every=EVERY):
+        async with pod.held(LOCK_NAME, generation, every=EVERY):
             await wipe(observer, key_prefix)
             await ending()
 
@@ -232,7 +231,7 @@ async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_l
     inside = asyncio.Event()
 
     async def block() -> None:
-        async with pod.held(NAME, generation, every=EVERY, cancel_on_loss=cancel_on_loss):
+        async with pod.held(LOCK_NAME, generation, every=EVERY, cancel_on_loss=cancel_on_loss):
             inside.set()
             await _never()
 
@@ -242,7 +241,7 @@ async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_l
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
-    assert (await pod.state(NAME)).liveness is Liveness.GONE
+    assert (await pod.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 async def test_the_hosts_cancellation_after_the_keepers_stays_a_cancellation_not_a_lock_lost(
@@ -253,7 +252,7 @@ async def test_the_hosts_cancellation_after_the_keepers_stays_a_cancellation_not
     absorbed = asyncio.Event()
 
     async def block() -> None:
-        async with pod.held(NAME, generation, every=EVERY):
+        async with pod.held(LOCK_NAME, generation, every=EVERY):
             await wipe(observer, key_prefix)
             with contextlib.suppress(asyncio.CancelledError):
                 await _never()
@@ -279,7 +278,9 @@ async def test_a_loss_in_tell_only_mode_is_only_told_and_the_block_exits_in_anot
     task = asyncio.current_task()
     assert task is not None
     stack = AsyncExitStack()
-    await stack.enter_async_context(pod.held(NAME, generation, every=EVERY, cancel_on_loss=False))
+    await stack.enter_async_context(
+        pod.held(LOCK_NAME, generation, every=EVERY, cancel_on_loss=False)
+    )
 
     await wipe(observer, key_prefix)
     (line,) = await log_lines.await_of("lock.lost", _LOGGER)
@@ -308,7 +309,9 @@ async def test_a_false_from_an_extension_in_flight_at_the_exit_changes_neither_e
     block_ended = asyncio.Event()
 
     async def block() -> None:
-        async with proxied_pod.held(NAME, generation, every=EVERY, cancel_on_loss=cancel_on_loss):
+        async with proxied_pod.held(
+            LOCK_NAME, generation, every=EVERY, cancel_on_loss=cancel_on_loss
+        ):
             await _extension_in_flight(proxy)
             await wipe(observer, key_prefix)
             block_ended.set()
@@ -334,7 +337,7 @@ async def test_the_exit_waits_for_an_extension_in_flight_before_it_releases(
     block_ended = asyncio.Event()
 
     async def block() -> None:
-        async with proxied_pod.held(NAME, generation, every=EVERY):
+        async with proxied_pod.held(LOCK_NAME, generation, every=EVERY):
             await _extension_in_flight(proxy)
             block_ended.set()
 
@@ -343,7 +346,7 @@ async def test_the_exit_waits_for_an_extension_in_flight_before_it_releases(
     proxy.restore()
     await task
 
-    assert (await proxied_pod.state(NAME)).liveness is Liveness.GONE
+    assert (await proxied_pod.state(LOCK_NAME)).liveness is Liveness.GONE
     assert not log_lines.of("lock.lost", _LOGGER)
 
 
@@ -355,7 +358,7 @@ async def test_a_cancellation_in_the_first_exit_phase_is_held_until_both_phases_
     cancelled_itself = asyncio.Event()
 
     async def block() -> None:
-        async with proxied_pod.held(NAME, generation, every=EVERY):
+        async with proxied_pod.held(LOCK_NAME, generation, every=EVERY):
             await _extension_in_flight(proxy)
             task = asyncio.current_task()
             assert task is not None
@@ -368,7 +371,7 @@ async def test_a_cancellation_in_the_first_exit_phase_is_held_until_both_phases_
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
-    assert (await proxied_pod.state(NAME)).liveness is Liveness.GONE
+    assert (await proxied_pod.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_release_logs_it_once(
@@ -380,7 +383,7 @@ async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_releas
     cancelled_itself = asyncio.Event()
 
     async def block() -> None:
-        async with locks.held(NAME, generation, every=EVERY):
+        async with locks.held(LOCK_NAME, generation, every=EVERY):
             await _extension_in_flight(proxied_refusal.proxy)
             task = asyncio.current_task()
             assert task is not None
@@ -410,7 +413,7 @@ async def test_the_release_line_is_written_in_the_trace_that_entered_held(
     with unit_trace(None):
         traceparent = current_traceparent()
         assert traceparent is not None
-        async with pod.held(NAME, generation, every=EVERY):
+        async with pod.held(LOCK_NAME, generation, every=EVERY):
             pass
 
     (line,) = log_lines.of("lock_release.ended", _LOGGER)
@@ -427,7 +430,7 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
     waited = timedelta(milliseconds=300)
 
     async def block() -> None:
-        async with proxied_pod.held(NAME, generation, every=EVERY):
+        async with proxied_pod.held(LOCK_NAME, generation, every=EVERY):
             await _extension_in_flight(proxy)
 
     task = asyncio.create_task(block())
@@ -448,7 +451,7 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
     generation = await _acquired(locks)
 
     async def block() -> None:
-        async with locks.held(NAME, generation, every=LONG_EVERY):
+        async with locks.held(LOCK_NAME, generation, every=LONG_EVERY):
             proxy.stall()  # the exit's release is the first call it holds
 
     task = asyncio.create_task(block())
@@ -458,7 +461,7 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
-    assert (await locks.state(NAME)).liveness is Liveness.GONE
+    assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 @pytest.mark.parametrize("release_fails", [False, True])
@@ -474,7 +477,7 @@ async def test_a_cancelled_exit_logs_a_failed_release_once_and_the_cancellation_
     inside = asyncio.Event()
 
     async def block() -> None:
-        async with locks.held(NAME, generation, every=LONG_EVERY):
+        async with locks.held(LOCK_NAME, generation, every=LONG_EVERY):
             inside.set()
             await _never()
 
@@ -499,7 +502,7 @@ async def test_a_cancelled_exit_logs_a_failed_release_once_and_the_cancellation_
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == failures
     if not release_fails:
-        assert (await locks.state(NAME)).liveness is Liveness.GONE
+        assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 @pytest.mark.parametrize("release_fails", [False, True])
@@ -517,7 +520,7 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
     generation = await _acquired(locks)
 
     async def hold_then_exit() -> None:
-        async with locks.held(NAME, generation, every=EVERY):
+        async with locks.held(LOCK_NAME, generation, every=EVERY):
             if release_fails:
                 await observer.acl_setuser(key_prefix, enabled=True, commands=["-evalsha"])
 
@@ -541,14 +544,14 @@ async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the
     """Spec: LOCK-16, LOCK-17."""
     generation = await _acquired(pod)
     stack = AsyncExitStack()
-    await stack.enter_async_context(pod.held(NAME, generation, every=EVERY))
+    await stack.enter_async_context(pod.held(LOCK_NAME, generation, every=EVERY))
 
     exit_task = asyncio.create_task(stack.aclose())
 
     with pytest.raises(RuntimeError):
         await exit_task
 
-    assert (await pod.state(NAME)).liveness is Liveness.GONE
+    assert (await pod.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 async def test_cancel_mode_exited_in_another_task_withdraws_the_cancels_the_keeper_delivered(
@@ -559,7 +562,7 @@ async def test_cancel_mode_exited_in_another_task_withdraws_the_cancels_the_keep
     task = asyncio.current_task()
     assert task is not None
     stack = AsyncExitStack()
-    await stack.enter_async_context(pod.held(NAME, generation, every=EVERY))
+    await stack.enter_async_context(pod.held(LOCK_NAME, generation, every=EVERY))
     await wipe(observer, key_prefix)
     await _absorbs_one_cancel_and_returns()  # the keeper's cancel lands and is absorbed
     exit_task = asyncio.create_task(stack.aclose())

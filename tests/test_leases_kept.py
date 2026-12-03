@@ -10,7 +10,7 @@ from redis.asyncio import Redis
 from tandem import Leases, Liveness, Renewal, StoreError
 from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.deadlines import redis_ms, until_redis_ms
-from tests.support.keeping import EVERY, LASTS, LONG_EVERY, LONG_LASTS
+from tests.support.keeping import EVERY, HOLDER, LASTS, LONG_EVERY, LONG_LASTS
 from tests.support.leases import liveness_of, until_gone
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -25,7 +25,7 @@ async def _inside_kept(leases: Leases, every: timedelta) -> asyncio.Task[None]:
     inside = asyncio.Event()
 
     async def body() -> None:
-        async with leases.kept("pod-a", every=every):
+        async with leases.kept(HOLDER, every=every):
             inside.set()
             await asyncio.Event().wait()
 
@@ -47,11 +47,11 @@ async def test_kept_renews_before_its_body_runs_and_ends_the_lease_at_exit(
     """Spec: LEASE-11."""
     leases = new_leases(make_client(redis_url), lasts=LASTS)
 
-    async with leases.kept("pod-a", every=EVERY) as hold:
-        assert await liveness_of(leases, "pod-a") is Liveness.ALIVE
-        assert await leases.renew("pod-a") == Renewal(started=False, generation=hold.generation)
+    async with leases.kept(HOLDER, every=EVERY) as hold:
+        assert await liveness_of(leases, HOLDER) is Liveness.ALIVE
+        assert await leases.renew(HOLDER) == Renewal(started=False, generation=hold.generation)
 
-    await until_gone(leases, "pod-a")
+    await until_gone(leases, HOLDER)
 
 
 async def test_kept_renews_while_its_body_runs_and_writes_no_line_for_a_renewal_that_succeeds(
@@ -64,10 +64,10 @@ async def test_kept_renews_while_its_body_runs_and_writes_no_line_for_a_renewal_
     client = make_client(redis_url)
     leases = new_leases(client, lasts=LASTS)
 
-    async with leases.kept("pod-a", every=EVERY):
+    async with leases.kept(HOLDER, every=EVERY):
         two_lasts_ms = 2 * LASTS // timedelta(milliseconds=1)
         await until_redis_ms(client, await redis_ms(client) + two_lasts_ms)
-        assert await liveness_of(leases, "pod-a") is Liveness.ALIVE
+        assert await liveness_of(leases, HOLDER) is Liveness.ALIVE
 
     assert len(log_lines.of("lease_renewal.ended", "tandem.leases")) == 1
     assert not log_lines.of("lease_keeping.ended", _LOGGER)
@@ -81,7 +81,7 @@ async def test_a_refusal_at_the_first_renewal_raises_out_of_the_entry(
     """Spec: LEASE-14."""
     leases = new_leases(make_client(url_with_wrong_password), lasts=LASTS)
 
-    held = leases.kept("pod-a", every=EVERY)
+    held = leases.kept(HOLDER, every=EVERY)
 
     with pytest.raises(StoreError):
         async with held:
@@ -98,7 +98,7 @@ async def test_a_block_that_exits_during_a_run_of_failed_renewals_writes_nothing
     leases = new_leases(proxied_client, lasts=LASTS)
 
     async with AsyncExitStack() as stack:
-        await stack.enter_async_context(leases.kept("pod-a", every=EVERY))
+        await stack.enter_async_context(leases.kept(HOLDER, every=EVERY))
         proxy.cut()
         await proxy.attempts_reached(2)
         with pytest.raises(StoreError):  # the end at the exit cannot reach the cut store
@@ -117,7 +117,7 @@ async def test_a_failed_renewal_is_retried_after_every_even_when_every_exceeds_t
     leases = new_leases(proxied_client, lasts=2 * every)
     clock = asyncio.get_running_loop()
 
-    async with leases.kept("pod-a", every=every):
+    async with leases.kept(HOLDER, every=every):
         proxy.cut()
         await proxy.attempts_reached(1)
         first = clock.time()
@@ -139,12 +139,12 @@ async def test_a_holder_paused_past_lasts_sees_the_generation_of_its_new_lease(
     paused_pod = new_leases(proxied_client, lasts=LASTS)
     observer_pod = new_leases(make_client(redis_url), lasts=LASTS)
 
-    async with paused_pod.kept("pod-a", every=EVERY) as hold:
+    async with paused_pod.kept(HOLDER, every=EVERY) as hold:
         first = hold.generation
         proxy.cut()
 
         async def lapsed() -> bool:
-            return await liveness_of(observer_pod, "pod-a") is Liveness.GONE
+            return await liveness_of(observer_pod, HOLDER) is Liveness.GONE
 
         await until(lapsed)
         proxy.restore()
@@ -153,7 +153,7 @@ async def test_a_holder_paused_past_lasts_sees_the_generation_of_its_new_lease(
             return hold.generation != first
 
         await until(restarted)
-        assert await observer_pod.renew("pod-a") == Renewal(
+        assert await observer_pod.renew(HOLDER) == Renewal(
             started=False, generation=hold.generation
         )
 
@@ -174,9 +174,9 @@ async def test_cancelling_the_body_during_a_renewal_leaves_the_holder_gone_for_g
     proxy.restore()
     await asyncio.gather(task, return_exceptions=True)
 
-    await until_gone(leases, "pod-a")
+    await until_gone(leases, HOLDER)
     await until_redis_ms(observer, await redis_ms(observer) + 3 * 100)
-    assert await liveness_of(leases, "pod-a") is Liveness.GONE
+    assert await liveness_of(leases, HOLDER) is Liveness.GONE
 
 
 @pytest.mark.parametrize("end_fails", [False, True])
@@ -190,7 +190,7 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     leases = new_leases(refused_store.client, lasts=LASTS)
 
     async def hold_then_exit() -> None:
-        async with leases.kept("pod-a", every=EVERY):
+        async with leases.kept(HOLDER, every=EVERY):
             if end_fails:
                 await refused_store.begin()
 
@@ -204,7 +204,7 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     assert line["level"] == ("error" if end_fails else "info")
     assert line["outcome"] == ("failed" if end_fails else "ok")
     assert line.get("error_type") == (StoreError.__name__ if end_fails else None)
-    assert (line["lease_family"], line["holder_id"]) == ("owner", "pod-a")
+    assert (line["lease_family"], line["holder_id"]) == ("owner", HOLDER)
     assert not log_lines.of("lease_end.failed", "tandem.leases")
 
 
@@ -230,15 +230,15 @@ async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_pr
 
     assert task.cancelled()
     if end_fails:
-        assert await liveness_of(reader, "pod-a") is Liveness.ALIVE
+        assert await liveness_of(reader, HOLDER) is Liveness.ALIVE
     else:
-        await until_gone(reader, "pod-a")
+        await until_gone(reader, HOLDER)
     failures = log_lines.of("lease_end.failed", "tandem.leases")
     assert len(failures) == (1 if end_fails else 0)
     for failure in failures:
         assert failure["level"] == "error"
         assert failure["error_type"] == StoreError.__name__
-        assert (failure["lease_family"], failure["holder_id"]) == ("owner", "pod-a")
+        assert (failure["lease_family"], failure["holder_id"]) == ("owner", HOLDER)
     errors = [line for line in log_lines.of_logger("tandem.leases") if line["level"] == "error"]
     assert errors == failures
 
