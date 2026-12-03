@@ -1,8 +1,0 @@
-claim_id = "e433208b917b4fb795f193cd34c7b138"
-agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
-role = "builder"
-base = "ba7addb78685899b8008b2acba2af5e33bb25be8"
-branch = "claude/issue-147-spans-tokens-and-a-script-family-s-calls"
-scope = [".importlinter", "docs/ARCHITECTURE.md", "quality/baseline.toml", "src/tandem/deadlines.py", "src/tandem/leases.py", "src/tandem/locks.py", "src/tandem/script.py", "src/tandem/slots.py", "src/tandem/spans.py", "src/tandem/testing.py", "src/tandem/wake.py", "tests/support/host_script.py", "tests/test_locks_acquire.py"]
-opened_commit = "f6b2182502320773178cc9149d64413399e4047a"
-whole_reason = "Moving each concept to its one owner rewrites every importer in the same commit, or the package does not import."
