@@ -12,7 +12,7 @@ from redis.asyncio import Redis
 from tandem.deadlines import checked_span, milliseconds
 from tandem.errors import StoreError
 from tandem.keys import epoch_key
-from tandem.wake import Wake, _Following, _Resubscribed
+from tandem.wake import Following, Resubscribed, Wake
 
 __all__ = [
     "EpochSet",
@@ -96,7 +96,7 @@ class PublishHold:
         await self._released.wait()
 
 
-class FakeWakeChannel(_Following):
+class FakeWakeChannel(Following):
     """A `WakeChannel` of one pod of a `FakeWakeBus`, without Redis.
 
     `publish` and `following` behave as the real channel's do: `following` is the same code, and
@@ -109,7 +109,7 @@ class FakeWakeChannel(_Following):
         super().__init__("the fake wake channel")
         self._bus = bus
         bus._pods.append(self)
-        self._subscriptions: set[asyncio.Queue[Wake | _Resubscribed | StoreError]] = set()
+        self._subscriptions: set[asyncio.Queue[Wake | Resubscribed | StoreError]] = set()
         self._withholding_confirmation = False
         self._refusal: StoreError | None = None
         self._publish_failures: list[StoreError] = []
@@ -132,7 +132,7 @@ class FakeWakeChannel(_Following):
         """
         if self._subscriptions:
             self._withholding_confirmation = False
-        self._deliver(_Resubscribed())
+        self._deliver(Resubscribed())
 
     def withhold_confirmation(self) -> None:
         """Leave a following of this pod unconfirmed until `resync`, like an unreachable Redis."""
@@ -159,24 +159,24 @@ class FakeWakeChannel(_Following):
         self._publish_hold = PublishHold()
         return self._publish_hold
 
-    def _deliver(self, event: Wake | _Resubscribed | StoreError) -> None:
+    def _deliver(self, event: Wake | Resubscribed | StoreError) -> None:
         for inbox in self._subscriptions:
             inbox.put_nowait(event)
 
-    async def _received(self) -> AsyncGenerator[Wake | _Resubscribed]:
+    async def _received(self) -> AsyncGenerator[Wake | Resubscribed]:
         if self._refusal is not None:
             raise self._refusal
-        inbox: asyncio.Queue[Wake | _Resubscribed | StoreError] = asyncio.Queue()
+        inbox: asyncio.Queue[Wake | Resubscribed | StoreError] = asyncio.Queue()
         self._subscriptions.add(inbox)
         try:
             confirmed = not self._withholding_confirmation
             if confirmed:
-                yield _Resubscribed()
+                yield Resubscribed()
             while True:
                 event = await inbox.get()
                 if isinstance(event, StoreError):
                     raise event
-                if isinstance(event, _Resubscribed):
+                if isinstance(event, Resubscribed):
                     confirmed = True
                 # Redis delivers no wake before it confirmed the subscription.
                 if confirmed:
