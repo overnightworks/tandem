@@ -1,8 +1,0 @@
-claim_id = "94f6a5a1a5034d7480bf01983ee4df7c"
-agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
-role = "builder"
-base = "f9f130aa730e132ce5558c791533da754fcf3dff"
-branch = "claude/issue-144-production-code-and-tests-reach-no-priva"
-scope = ["src/tandem/testing.py", "src/tandem/wake.py", "tests/test_wake_basic.py", "tests/test_wake_following.py"]
-opened_commit = "fb13a1e35f205c5fd6562845daaadb4ca1dbc24f"
-whole_reason = "One rename at its owner and its three importers."
