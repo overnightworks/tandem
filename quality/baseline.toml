@@ -17,3 +17,7 @@ uncited = [
     "LAYOUT-8",
     "WAKE-19",
 ]
+
+[test_twins]
+"tests/test_deadlines_serve.py" = { helpers = 1 }
+"tests/test_leases_serve.py" = { helpers = 1 }
