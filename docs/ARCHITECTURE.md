@@ -29,18 +29,22 @@ Module owners in `tandem`:
 - `wake` owns `WakeChannel` and `Wake`: the `PUBLISH`, the frame of a payload, and the pub/sub connection of
   each `following` with the back-off loop around it and what a host would otherwise write around that loop
   (readiness, the bounded start, serialised handling, the sender's trace).
-- `deadlines` owns `Deadlines` and `Due`: the deadline scripts, the claim tokens and the serving loop over any
+- `deadlines` owns `Deadlines` and `Due`: the deadline scripts and the serving loop over any
   deadline queue (`serve_due`). It also owns what every repeating background run writes (its first failure and
   its recovery) and the loop that repeats an attempt until it is stopped, which `kept` and `held` share.
 - `leases` owns `Leases` and its records: the lease scripts, `kept` and the sweep. Its lapse queue is a
   `DeadlineQueue` of `deadlines`, and `serve_lapses` runs the loop of `deadlines` on it, so a lapse is claimed,
-  extended and finished like a deadline; `leases` imports `deadlines`, never the reverse.
+  extended and finished like a deadline. Among the modules only `leases` and `locks` import `deadlines`
+  (`tandem/__init__.py` imports it as the package's surface).
 - `locks` owns `Locks`, `LockState` and `LockLost`: the lock scripts, the generations and the keeper of `held`.
   It shares the app's epoch, `Liveness` and the shielded exit of `kept` with `leases`; it has no lapse queue.
 - `slots` owns `Slots`. It is no extension of `locks`: a lock does exclusion with fencing and the epoch, a slot
   counts holders per pool and reads no epoch.
 - `lua` owns `LUA_KIT`, the one implementation of each transition that the classes and a host's script run;
-  `script` owns `Script`, which prepends it, runs by SHA and reloads on `NOSCRIPT`; `client` owns `Client`.
+  `script` owns `Script`, which prepends it, runs by SHA and reloads on `NOSCRIPT`, `ScriptFamily`, which
+  gives a class's scripts their KEYS, their constant start of ARGV and the decoding of a reply, and
+  `fresh_token`; `spans` owns the check of a `timedelta` argument and its form in milliseconds; `client` owns
+  `Client`.
 - `keys` owns every name tandem gives in Redis and the check of a key prefix and a kind.
 - `testing` owns the helpers for a host's tests. The in-memory wake channel extends `wake`'s one base of
   `following`, so a host's tests run the real handler dispatch, and the `following` cells run against it and

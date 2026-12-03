@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import functools
 import logging
-import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -18,18 +17,14 @@ from tandem.client import Client
 from tandem.deadlines import (
     DeadlineQueue,
     Due,
-    checked_every,
-    checked_span,
-    milliseconds,
     repeat_until_stopped,
     serve_queue,
 )
-from tandem.keys import LeaseKeys, lapse_keys, lease_keys
-from tandem.script import Script
+from tandem.keys import DeadlineKeys, LeaseKeys, lapse_keys, lease_keys
+from tandem.script import ScriptFamily, fresh_token
+from tandem.spans import checked_every, checked_span, milliseconds
 
 logger: logging.Logger = logging.getLogger(__name__)
-
-_TOKEN_BYTES = 16  # 128 random bits per generation
 
 # Every script runs this first. ARGV[1] is `lasts` in ms. KEYS: epoch, expiry, generation, then the
 # lapse queue's due, claimed and claim. A script that reads one holder reads it through
@@ -65,6 +60,11 @@ local function lapse_out(holder)
   end
 end
 """
+
+
+def _key_names(keys: LeaseKeys, lapse: DeadlineKeys) -> list[str]:
+    return [keys.epoch, keys.expiry, keys.generation, lapse.due, lapse.claimed, lapse.claim]
+
 
 # ARGV: holder, a fresh generation. Replies {1 when a lease started, its generation}.
 _RENEW = (
@@ -266,18 +266,14 @@ class Leases:
         Every pod of a family passes the same two. `key_prefix` and `family` are each one segment
         (`checked_segment`); both spans must be positive.
         """
-        self._redis = redis
         self._family = family
         self._lasts = checked_span(lasts, argument="lasts")
         self._keys = lease_keys(key_prefix, family)
         self._lapse_keys = lapse_keys(key_prefix, family)
-        self._lasts_ms = milliseconds(lasts)
         self._lapses = DeadlineQueue(redis, self._lapse_keys, claim_for)
-        self._renew = Script(redis, _RENEW)
-        self._end = Script(redis, _END)
-        self._state = Script(redis, _STATE)
-        self._live = Script(redis, _LIVE)
-        self._sweep = Script(redis, _SWEEP)
+        self._scripts = ScriptFamily(
+            redis, _key_names(self._keys, self._lapses.keys), milliseconds(lasts)
+        )
 
     @property
     def keys(self) -> LeaseKeys:
@@ -301,12 +297,12 @@ class Leases:
             return await self._renew_untimed(holder)
 
     async def _renew_untimed(self, holder: str) -> Renewal:
-        generation = secrets.token_hex(_TOKEN_BYTES)
+        generation = fresh_token()
         started, current = cast(
             list[object],
-            await self._renew.run(self._key_names(), self._arguments(holder, generation)),
+            await self._scripts.run(_RENEW, holder, generation),
         )
-        live_generation = self._text(current)
+        live_generation = self._scripts.text(current)
         return Renewal(
             started=started == 1 or live_generation == generation, generation=live_generation
         )
@@ -317,7 +313,7 @@ class Leases:
             return await self._end_untimed(holder, generation)
 
     async def _end_untimed(self, holder: str, generation: str) -> bool:
-        reply = await self._end.run(self._key_names(), self._arguments(holder, generation))
+        reply = await self._scripts.run(_END, holder, generation)
         return reply == 1
 
     async def state(self, holders: Collection[str]) -> dict[str, LeaseState]:
@@ -330,7 +326,7 @@ class Leases:
             if not holders:
                 return {}
             names = list(holders)
-            reply = await self._state.run(self._key_names(), self._arguments(*names))
+            reply = await self._scripts.run(_STATE, *names)
             return {
                 name: self._lease_state(cast(list[object], held))
                 for name, held in zip(names, cast(list[object], reply), strict=True)
@@ -339,9 +335,10 @@ class Leases:
     async def live(self) -> Roster:
         """Every live holder, with whether the roster is complete (`settled`), in one read."""
         async with StepTimer("lease_roster_read.ended", logger, lease_family=self._family):
-            reply = cast(list[object], await self._live.run(self._key_names(), self._arguments()))
+            reply = cast(list[object], await self._scripts.run(_LIVE))
         return Roster(
-            holders=frozenset(self._text(holder) for holder in reply[1:]), settled=reply[0] == 1
+            holders=frozenset(self._scripts.text(holder) for holder in reply[1:]),
+            settled=reply[0] == 1,
         )
 
     def kept(self, holder: str, *, every: timedelta) -> AbstractAsyncContextManager[Hold]:
@@ -432,7 +429,7 @@ class Leases:
         )
 
     async def _sweep_expired(self) -> None:
-        await self._sweep.run(self._key_names(), self._arguments())
+        await self._scripts.run(_SWEEP)
 
     async def _back_off(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
@@ -443,15 +440,7 @@ class Leases:
             return LeaseState(liveness, None, None)
         _, generation, remaining_ms = reply
         return LeaseState(
-            liveness, self._text(generation), timedelta(milliseconds=cast(int, remaining_ms))
+            liveness,
+            self._scripts.text(generation),
+            timedelta(milliseconds=cast(int, remaining_ms)),
         )
-
-    def _key_names(self) -> list[str]:
-        keys, lapse = self._keys, self._lapse_keys
-        return [keys.epoch, keys.expiry, keys.generation, lapse.due, lapse.claimed, lapse.claim]
-
-    def _arguments(self, *rest: str) -> list[str | int | bytes]:
-        return [self._lasts_ms, *rest]
-
-    def _text(self, value: object) -> str:
-        return self._redis.get_encoder().decode(value, force=True)

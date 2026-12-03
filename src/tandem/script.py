@@ -1,10 +1,19 @@
 """Script: run a caller's Lua next to `LUA_KIT`, with Redis failures reported as StoreError."""
 
+import secrets
+
 from redis import exceptions as redis_errors
 
 from tandem.client import Client
 from tandem.errors import store_error
 from tandem.lua import LUA_KIT
+
+_TOKEN_BYTES = 16  # 128 random bits per token
+
+
+def fresh_token() -> str:
+    """A random token of 128 bits, as hex."""
+    return secrets.token_hex(_TOKEN_BYTES)
 
 
 class Script:
@@ -22,3 +31,24 @@ class Script:
             return await self._script(keys=keys, args=args)
         except redis_errors.RedisError as error:
             raise store_error("running a script", error) from error
+
+
+class ScriptFamily:
+    """The scripts of one family on one client: the same KEYS, a constant start of ARGV, and the
+    reply's string decoding by the client's own encoder."""
+
+    def __init__(self, redis: Client, keys: list[str], *leading: int) -> None:
+        self._redis = redis
+        self._keys = keys
+        self._leading = leading
+        self._scripts: dict[str, Script] = {}
+
+    async def run(self, source: str, *arguments: str | int | bytes) -> object:
+        """Run `source` with KEYS the family's keys and ARGV the family's `leading` then
+        `arguments`; the source is prepared at its first run."""
+        if source not in self._scripts:
+            self._scripts[source] = Script(self._redis, source)
+        return await self._scripts[source].run(self._keys, [*self._leading, *arguments])
+
+    def text(self, value: object) -> str:
+        return self._redis.get_encoder().decode(value, force=True)
