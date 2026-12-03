@@ -1,5 +1,5 @@
 claim_id = "f522f55ade05454a8449b1777961ad35"
-agent = "Claude afa39c64-3e0d-4882-a705-4f83412ecc38"
+agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
 role = "builder"
 base = "b352fa026a57dd4dc5609b736743db0d3f591058"
 branch = "claude/issue-140-the-serving-loop-s-shared-behaviours-are"
