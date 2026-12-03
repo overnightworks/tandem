@@ -70,13 +70,17 @@ class KeptEntry(KeepingEntry):
         self._key_prefix = key_prefix
         self._observer = observer
         self._new_leases = new_leases
-        self._reader = new_leases(reader, lasts=LASTS)
+        self._reader = self._leases_of(reader)
+        self._leases: dict[Client, Leases] = {}
         self._entered = ""
         self._hold: Hold | None = None
 
+    def _leases_of(self, client: Client) -> Leases:
+        return self._new_leases(client, family=LEASE_FAMILY, lasts=LASTS)
+
     @contextlib.asynccontextmanager
     async def keeping(self, client: Client) -> AsyncIterator[None]:
-        leases = self._new_leases(client, lasts=LASTS)
+        leases = self._leases.setdefault(client, self._leases_of(client))
         async with leases.kept(HOLDER, every=EVERY) as hold:
             self._entered, self._hold = hold.generation, hold
             yield
@@ -107,11 +111,12 @@ class HeldEntry(KeepingEntry):
         self._observer = observer
         self._new_locks = new_locks
         self._reader = new_locks(reader, lasts=LASTS)
+        self._locks: dict[Client, Locks] = {}
         self._generation = ""
 
     @contextlib.asynccontextmanager
     async def keeping(self, client: Client) -> AsyncIterator[None]:
-        locks = self._new_locks(client, lasts=LASTS)
+        locks = self._locks.setdefault(client, self._new_locks(client, lasts=LASTS))
 
         async def acquired() -> bool:
             generation = await locks.acquire(LOCK_NAME)
