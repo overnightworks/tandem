@@ -1,0 +1,8 @@
+claim_id = "69a79b0c882c45e19df639fe7074f6e1"
+agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
+role = "builder"
+base = "b352fa026a57dd4dc5609b736743db0d3f591058"
+branch = "claude/issue-142-tandem-pins-quality-v0-30-0"
+scope = [".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml", "pyproject.toml", "quality/baseline.toml", "quality/config.toml"]
+opened_commit = "30e54d12ee829bed4afe9d11507770741f1b4bc4"
+whole_reason = "The pin and the findings it turns red move together, or quality check stays red."
