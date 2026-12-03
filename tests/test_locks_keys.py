@@ -51,16 +51,16 @@ async def test_a_family_named_like_a_lease_family_or_a_fixed_key_shares_no_key_a
 @pytest.mark.parametrize(
     ("argument", "value"),
     [
-        ("key_prefix", "Upper"),
-        ("key_prefix", "with:colon"),
-        ("key_prefix", ""),
-        ("family", "Upper"),
-        ("family", "with:colon"),
-        ("family", "-leading-dash"),
-        ("family", ""),
-        ("lasts", timedelta(0)),
-        ("lasts", timedelta(seconds=-1)),
-        ("lasts", 30),
+        pytest.param("key_prefix", "Upper", id="prefix-with-uppercase"),
+        pytest.param("key_prefix", "with:colon", id="prefix-with-colon"),
+        pytest.param("key_prefix", "", id="prefix-empty"),
+        pytest.param("family", "Upper", id="family-with-uppercase"),
+        pytest.param("family", "with:colon", id="family-with-colon"),
+        pytest.param("family", "-leading-dash", id="family-with-leading-dash"),
+        pytest.param("family", "", id="family-empty"),
+        pytest.param("lasts", timedelta(0), id="lasts-zero"),
+        pytest.param("lasts", timedelta(seconds=-1), id="lasts-negative"),
+        pytest.param("lasts", 30, id="lasts-not-a-timedelta"),
     ],
 )
 @pytest.mark.parametrize("structure", [Locks, Slots], ids=["locks", "slots"])

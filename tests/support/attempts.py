@@ -72,12 +72,20 @@ class _BrokenExtensionQueue(DeadlineQueue):
         raise RuntimeError("the extension has a bug")
 
 
+def _swap_lapse_queue(
+    leases: Leases, redis: Redis, queue_type: type[DeadlineQueue], **queue_options: Any
+) -> None:
+    leases._lapses = queue_type(
+        redis, leases._lapse_keys, leases._lapses.claim_for, **queue_options
+    )
+
+
 class BrokenExtensionLeases(Leases):
     """`Leases` whose lapse claims' extensions raise an error that is no `StoreError`."""
 
     def __init__(self, redis: Redis, **options: Any) -> None:
         super().__init__(redis, **options)
-        self._lapses = _BrokenExtensionQueue(redis, self._lapse_keys, self._lapses.claim_for)
+        _swap_lapse_queue(self, redis, _BrokenExtensionQueue)
 
 
 class BrokenExtensionDeadlines(Deadlines):
@@ -92,9 +100,7 @@ class ObservedLeases(Leases):
 
     def __init__(self, redis: Redis, *, attempts: Attempts, **options: Any) -> None:
         super().__init__(redis, **options)
-        self._lapses = _ObservedLapseQueue(
-            redis, self._lapse_keys, self._lapses.claim_for, attempts=attempts
-        )
+        _swap_lapse_queue(self, redis, _ObservedLapseQueue, attempts=attempts)
 
 
 class RenewalObservedLeases(Leases):
