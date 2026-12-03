@@ -25,6 +25,7 @@ from tests.support.deadlines import TwoPods
 from tests.support.locks import FAMILY
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
+from tests.support.serving import DueEntry, LapseEntry
 from tests.support.slots import FAMILY as SLOT_FAMILY
 from tests.support.store_failures import StoreFailure
 from tests.support.wake_backends import FakeBackend, RedisBackend, RedisFixtures, WakeBackend
@@ -303,6 +304,22 @@ def store_failure(
 def attempts() -> Attempts:
     """Records the results of the attempts of a gated call."""
     return Attempts()
+
+
+@pytest.fixture
+def due_entry(
+    key_prefix: str, attempts: Attempts, new_deadlines: Callable[..., Deadlines]
+) -> DueEntry:
+    """`serve_due` on the deadlines of one kind."""
+    return DueEntry(key_prefix, attempts, new_deadlines)
+
+
+@pytest.fixture
+def lapse_entry(
+    key_prefix: str, attempts: Attempts, new_leases: Callable[..., Leases]
+) -> LapseEntry:
+    """`serve_lapses` on the leases of one family."""
+    return LapseEntry(key_prefix, attempts, new_leases)
 
 
 @pytest.fixture

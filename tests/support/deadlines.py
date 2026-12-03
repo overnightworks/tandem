@@ -44,6 +44,11 @@ async def until_redis_ms(client: Redis, target_ms: int) -> None:
     await until(reached)
 
 
+async def wait_redis_ms(client: Redis, span: timedelta) -> None:
+    """Wait until Redis's own clock is `span` further."""
+    await until_redis_ms(client, await redis_ms(client) + int(span.total_seconds() * 1000))
+
+
 async def claim_when_due(deadlines: Deadlines, *, limit: int = 10) -> list[Due]:
     """Claim at the poll that first finds something due."""
     claimed: list[Due] = []

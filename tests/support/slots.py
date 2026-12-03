@@ -10,6 +10,7 @@ from tandem.keys import slot_key
 from tests.support.deadlines import until_redis_ms
 
 FAMILY = "streams"
+POOL = "person-4711"
 EXPIRING_HOLD_LASTS = timedelta(seconds=1)
 
 
