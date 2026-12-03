@@ -8,7 +8,7 @@ from redis.asyncio.client import PubSub
 
 from tandem import StoreError, Wake, WakeChannel, checked_segment
 from tandem.keys import wake_channel
-from tandem.wake import _Resubscribed
+from tandem.wake import Resubscribed
 from tests.support.backends import Backend
 from tests.support.logs import LogLines
 from tests.support.reader import Reader, Resynced
@@ -190,7 +190,7 @@ class _IdleBeforeEveryReadAfterTheFirst(WakeChannel):
         self._idle = idle
         self.reads_started = 0
 
-    async def _next_event(self, pubsub: PubSub) -> Wake | _Resubscribed:
+    async def _next_event(self, pubsub: PubSub) -> Wake | Resubscribed:
         if self.reads_started:
             clock = asyncio.get_running_loop()
             idle_until = clock.time() + self._idle

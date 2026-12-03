@@ -12,7 +12,7 @@ from logline import current_traceparent, unit_trace
 from redis.asyncio import Redis
 
 from tandem import StoreError, Wake, WakeChannel
-from tandem.wake import _Resubscribed
+from tandem.wake import Resubscribed
 from tests.support.logs import LogLines
 from tests.support.waiting import BOUND, until
 from tests.support.wake_backends import Channel, WakeBackend
@@ -286,7 +286,7 @@ async def test_a_ready_within_that_is_no_positive_timedelta_is_refused_naming_th
 class _WakeBufferedWithTheFirstConfirmation(WakeChannel):
     """A channel whose first confirmation is followed at once by a wake, as one read can bring."""
 
-    async def _received(self) -> AsyncGenerator[Wake | _Resubscribed]:
+    async def _received(self) -> AsyncGenerator[Wake | Resubscribed]:
         buffered = True
         async with aclosing(super()._received()) as events:
             async for event in events:

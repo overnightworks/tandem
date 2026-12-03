@@ -38,11 +38,11 @@ class Wake:
 
 
 @dataclass(frozen=True)
-class _Resubscribed:
+class Resubscribed:
     """Redis acknowledged the subscription (again): re-read everything this pod serves."""
 
 
-class _Following(ABC):
+class Following(ABC):
     """What `following` means, over any source of confirmations and wakes: the real channel's
     subscription and the in-memory fake of `tandem.testing` share it, so the two cannot differ.
     """
@@ -107,7 +107,7 @@ class _Following(ABC):
             # aclosing awaits the unsubscribe of `_received` before a handler failure is handled.
             async with aclosing(self._received()) as events:
                 async for event in events:
-                    if isinstance(event, _Resubscribed):
+                    if isinstance(event, Resubscribed):
                         on_resync()
                         if not ready.done():
                             ready.set_result(None)
@@ -124,11 +124,11 @@ class _Following(ABC):
             on_failed(error)
 
     @abstractmethod
-    def _received(self) -> AsyncGenerator[Wake | _Resubscribed]:
+    def _received(self) -> AsyncGenerator[Wake | Resubscribed]:
         """Yield every confirmation of the subscription and every wake after it, until cancelled."""
 
 
-class WakeChannel(_Following):
+class WakeChannel(Following):
     def __init__(self, redis: Client, *, key_prefix: str) -> None:
         super().__init__(wake_channel(key_prefix))
         self._redis = redis
@@ -151,7 +151,7 @@ class WakeChannel(_Following):
         except redis_errors.RedisError as error:
             raise store_error(f"publish to {self._channel}", error) from error
 
-    async def _received(self) -> AsyncGenerator[Wake | _Resubscribed]:
+    async def _received(self) -> AsyncGenerator[Wake | Resubscribed]:
         backoff = BACKOFF_FIRST_SECONDS
         failed_attempts = 0
         while True:
@@ -160,7 +160,7 @@ class WakeChannel(_Following):
                 await pubsub.subscribe(self._channel)
                 while True:
                     event = await self._next_event(pubsub)
-                    if isinstance(event, _Resubscribed):
+                    if isinstance(event, Resubscribed):
                         backoff = BACKOFF_FIRST_SECONDS
                         self._log_confirmed(failed_attempts)
                         failed_attempts = 0
@@ -180,7 +180,7 @@ class WakeChannel(_Following):
             await self._wait(backoff)
             backoff = next_backoff(backoff)
 
-    async def _next_event(self, pubsub: PubSub) -> Wake | _Resubscribed:
+    async def _next_event(self, pubsub: PubSub) -> Wake | Resubscribed:
         while True:
             message = await pubsub.get_message(timeout=None)
             if message is None:  # the reply to redis-py's health check is no event
@@ -225,10 +225,10 @@ class WakeChannel(_Following):
     def _log_confirmed(self, failed_attempts: int) -> None:
         logger.info("wake_subscription.confirmed", extra={"failed_attempt_count": failed_attempts})
 
-    def _event(self, message: dict[str, object]) -> Wake | _Resubscribed | None:
+    def _event(self, message: dict[str, object]) -> Wake | Resubscribed | None:
         """The event of a message; None, after its log line, for a payload that is no frame."""
         if message["type"] == "subscribe":
-            return _Resubscribed()
+            return Resubscribed()
         encoder = self._redis.get_encoder()
         payload = encoder.encode(message["data"])
         encoder.decode(payload, force=True)  # raises UnicodeDecodeError for an undecodable payload
