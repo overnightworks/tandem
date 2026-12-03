@@ -286,6 +286,20 @@ async def refused_store(
     return StoreFailure(FailureReason.REFUSED, client, proxy, observer, key_prefix)
 
 
+@pytest.fixture
+async def proxied_refusal(
+    proxy: TcpProxy,
+    url_denying: Callable[..., Awaitable[str]],
+    observer: Redis,
+    key_prefix: str,
+    make_client: Callable[..., Redis],
+) -> StoreFailure:
+    """A refusal like `refused_store`'s whose client goes through the proxy, so a test may stall
+    what it sends and the refusal still reaches it."""
+    client = make_client(await url_denying("flushall", via=proxy.url))
+    return StoreFailure(FailureReason.REFUSED, client, proxy, observer, key_prefix)
+
+
 @pytest.fixture(params=list(FailureReason))
 def store_failure(
     request: pytest.FixtureRequest,
@@ -341,10 +355,11 @@ def restartable_redis_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[
 @pytest.fixture
 async def url_denying(
     redis_url: str, observer: Redis, key_prefix: str
-) -> AsyncIterator[Callable[[str], Awaitable[str]]]:
-    """Builds the URL of a user of the shared server that may do everything but one command."""
+) -> AsyncIterator[Callable[..., Awaitable[str]]]:
+    """Builds the URL of a user of the shared server that may do everything but one command, at
+    the server or `via` another address that reaches it."""
 
-    async def build(command: str) -> str:
+    async def build(command: str, *, via: str = redis_url) -> str:
         await observer.acl_setuser(
             key_prefix,
             enabled=True,
@@ -353,7 +368,7 @@ async def url_denying(
             keys=["*"],
             channels=["*"],
         )
-        return redis_url.replace("redis://", f"redis://{key_prefix}@")
+        return via.replace("redis://", f"redis://{key_prefix}@")
 
     yield build
     await observer.acl_deluser(key_prefix)
