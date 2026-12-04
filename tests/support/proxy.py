@@ -28,7 +28,7 @@ class TcpProxy:
         self._clients: set[asyncio.StreamWriter] = set()
         self._silenced: set[asyncio.StreamWriter] = set()
         self._refused_at: list[float] = []
-        self._stalled = dict.fromkeys((Mode.STALL, Mode.STALL_REPLIES), 0)
+        self._stalled: dict[Mode, int] = dict.fromkeys((Mode.STALL, Mode.STALL_REPLIES), 0)
         self._released = asyncio.Event()
         self._observed = asyncio.Condition()
         self.tasks: set[asyncio.Task[None]] = set()
