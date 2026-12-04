@@ -6,8 +6,8 @@ from redis.asyncio import Redis
 
 from tandem import Deadlines, Leases, Locks, Slots
 from tandem.keys import deadline_keys, lapse_keys, lease_keys, lock_keys, wake_channel
+from tests.support.keys import keys_of
 from tests.support.locks import expiry_of
-from tests.support.slots import keys_of
 from tests.support.strings import ANY_STRINGS
 
 
@@ -88,7 +88,7 @@ async def test_a_name_may_be_any_string_and_is_never_a_key_segment(
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LOCK-2, LAYOUT-5."""
+    """Spec: LOCK-2, LAYOUT-3, LAYOUT-5."""
     locks = new_locks(make_client(redis_url))
     keys = lock_keys(key_prefix, "gpu")
 

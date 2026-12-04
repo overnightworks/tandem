@@ -6,13 +6,6 @@
 [clones]
 
 [spec_citations]
-uncited = [
-    "LAYOUT-1",
-    "LAYOUT-12",
-    "LAYOUT-3",
-    "LAYOUT-8",
-    "WAKE-19",
-]
 
 [test_twins]
 "tests/test_deadlines_serve.py" = { helpers = 1 }

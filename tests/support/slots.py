@@ -1,4 +1,4 @@
-"""Tools of the slot tests: the shared family, a read of the keys left and an expired hold."""
+"""Tools of the slot tests: the shared family, an expired hold."""
 
 from collections.abc import Callable
 from datetime import timedelta
@@ -12,11 +12,6 @@ from tests.support.deadlines import until_redis_ms
 FAMILY = "streams"
 POOL = "person-4711"
 EXPIRING_HOLD_LASTS = timedelta(seconds=1)
-
-
-async def keys_of(observer: Redis, key_prefix: str) -> set[str]:
-    """Every key of the app of `key_prefix` on the server."""
-    return {key async for key in observer.scan_iter(match=f"{key_prefix}:*")}
 
 
 async def take_hold_left_expired_beside_a_live_one(

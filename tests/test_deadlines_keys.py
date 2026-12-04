@@ -6,7 +6,7 @@ from redis.asyncio import Redis
 
 from tandem import Deadlines, WakeChannel
 from tests.support.backends import Backend
-from tests.support.deadlines import claim_when_due
+from tests.support.deadlines import claim_when_due, key_names
 from tests.support.strings import ANY_STRINGS
 
 
@@ -52,7 +52,7 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LAYOUT-13."""
+    """Spec: LAYOUT-12, LAYOUT-13."""
     client = make_client(redis_url)
     kinds = ["wake", "epoch", "d", "l"]
     by_kind = {kind: new_deadlines(client, kind=kind) for kind in kinds}
@@ -60,6 +60,7 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
 
     for kind, deadlines in by_kind.items():
         await deadlines.set(f"{kind}-room", timedelta(0))
+        await deadlines.set(f"{kind}-later", timedelta(hours=1))
     await channel.publish("orders/7")
     claimed = {kind: await claim_when_due(deadlines) for kind, deadlines in by_kind.items()}
 
@@ -67,14 +68,8 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
         kind: [f"{kind}-room"] for kind in kinds
     }
     found = {key async for key in observer.scan_iter(match=f"{key_prefix}:*")}
-    assert found == {
-        name for deadlines in by_kind.values() for name in _structures_of_a_claimed_key(deadlines)
-    }
-    assert len(found) == 2 * len(kinds)
-
-
-def _structures_of_a_claimed_key(deadlines: Deadlines) -> list[str]:
-    return [deadlines.keys.claimed, deadlines.keys.claim]
+    assert found == {name for deadlines in by_kind.values() for name in key_names(deadlines)}
+    assert len(found) == 3 * len(kinds)
 
 
 @pytest.mark.parametrize("key", ANY_STRINGS)

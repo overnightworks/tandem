@@ -14,7 +14,7 @@ from tests.support.waiting import BOUND, BOUND_SECONDS, block_loop_for, until
 
 
 async def test_resubscribed_comes_first_and_every_wake_after_it(backend: Backend, key_prefix: str):
-    """Spec: WAKE-11, WAKE-26."""
+    """Spec: WAKE-11, WAKE-19, WAKE-26."""
     writer = WakeChannel(backend.new_client(), key_prefix=key_prefix)
     observer = backend.new_client()
     channel = WakeChannel(backend.new_client(), key_prefix=key_prefix)
