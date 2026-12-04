@@ -353,8 +353,9 @@ async def _extension_finds_the_claim_gone(
     await observer.delete(entry.claim_key)
     proxy.restore()
     proxy.stall()
+    request_sent = proxy.requests_stalled()
     with pytest.raises(TimeoutError):
-        await within(proxy.requests_stalled(), 1.5 * interval)
+        await within(request_sent, 1.5 * interval)
     proxy.restore()
 
 
