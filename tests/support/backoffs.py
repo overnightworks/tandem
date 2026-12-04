@@ -3,14 +3,12 @@
 import asyncio
 from typing import Any
 
-from redis.asyncio import Redis
-
-from tandem import Deadlines, Leases, WakeChannel
+from tandem import Deadlines, Leases
 from tests.support.waiting import BOUND_SECONDS
 
 
 class Backoffs:
-    """The delays a `BackoffRecordingChannel` was asked to wait, in order."""
+    """The delays a back-off recording `Leases` or `Deadlines` was asked to wait, in order."""
 
     def __init__(self, *, hold: bool) -> None:
         self.delays: list[float] = []
@@ -30,17 +28,6 @@ class Backoffs:
         async with asyncio.timeout(BOUND_SECONDS):
             async with self._changed:
                 await self._changed.wait_for(lambda: len(self.delays) >= count)
-
-
-class BackoffRecordingChannel(WakeChannel):
-    """A `WakeChannel` whose waits between reconnect attempts go to `backoffs`."""
-
-    def __init__(self, redis: Redis, *, key_prefix: str, backoffs: Backoffs) -> None:
-        super().__init__(redis, key_prefix=key_prefix)
-        self._backoffs = backoffs
-
-    async def _wait(self, seconds: float) -> None:
-        await self._backoffs.record(seconds)
 
 
 class _BackoffRecording:

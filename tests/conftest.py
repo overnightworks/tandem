@@ -263,13 +263,13 @@ async def backend(
 
 @pytest.fixture
 def backoffs() -> Backoffs:
-    """Records the back-offs of a `BackoffRecordingChannel` and lets each pass at once."""
+    """Records the back-offs a recording `Leases` or `Deadlines` is asked; each passes at once."""
     return Backoffs(hold=False)
 
 
 @pytest.fixture
 def held_backoffs() -> Backoffs:
-    """Records the back-offs of a `BackoffRecordingChannel` and keeps it in its first one."""
+    """Records the back-offs a recording `Leases` or `Deadlines` is asked; it stays in its first."""
     return Backoffs(hold=True)
 
 

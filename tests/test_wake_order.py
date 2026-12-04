@@ -7,8 +7,8 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import ConstantBackoff, NoBackoff
 
-from tandem import Wake
-from tests.support.backoffs import BackoffRecordingChannel, Backoffs
+from tandem import Wake, WakeChannel
+from tests.support.logs import LogLines
 from tests.support.numbered_publisher import NumberedPublisher
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader, Resynced
@@ -23,7 +23,7 @@ class Disruption:
 
     retry: Retry
     begin: Callable[[TcpProxy, Redis, str], Awaitable[None]]
-    release_when: Callable[[Backoffs], Awaitable[None]]
+    release_when: Callable[[LogLines], Awaitable[None]]
 
 
 async def _kill_and_hold(proxy: TcpProxy, observer: Redis, key_prefix: str) -> None:
@@ -37,12 +37,12 @@ async def _cut(proxy: TcpProxy, observer: Redis, key_prefix: str) -> None:
     proxy.cut()
 
 
-async def _at_once(backoffs: Backoffs) -> None:
+async def _at_once(log_lines: LogLines) -> None:
     return None
 
 
-async def _after_the_retry_budget(backoffs: Backoffs) -> None:
-    await backoffs.reached(1)
+async def _after_the_retry_budget(log_lines: LogLines) -> None:
+    await log_lines.await_of("wake_subscription.lost", "tandem.wake")
 
 
 DISRUPTIONS = {
@@ -64,14 +64,11 @@ async def test_every_message_of_the_replacement_subscription_follows_its_resubsc
     observer: Redis,
     redis_url: str,
     key_prefix: str,
-    backoffs: Backoffs,
+    log_lines: LogLines,
 ):
     """Spec: WAKE-11, WAKE-26."""
     reader_client = make_client(proxy.url, retry=disruption.retry)
-    reader_channel = BackoffRecordingChannel(
-        reader_client, key_prefix=key_prefix, backoffs=backoffs
-    )
-    async with Reader(reader_channel) as reader:
+    async with Reader(WakeChannel(reader_client, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
         (channel,) = await observer.pubsub_channels(f"{key_prefix}*")
         publisher = NumberedPublisher(make_client(redis_url), str(channel))
@@ -80,7 +77,7 @@ async def test_every_message_of_the_replacement_subscription_follows_its_resubsc
             await until(publisher.has_had_a_receiver)
             await disruption.begin(proxy, observer, key_prefix)
             await within(publisher.zero_seen.wait())
-            await disruption.release_when(backoffs)
+            await disruption.release_when(log_lines)
             proxy.restore()
             await until(lambda: publisher.replacement_has_got(REPLACEMENT_MESSAGES))
         finally:
