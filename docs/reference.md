@@ -8,15 +8,21 @@ behind the design are in [ARCHITECTURE](ARCHITECTURE.md).
 
 ### `WakeChannel(redis, *, key_prefix)`
 
+Decided by the head.
+
 The wake channel of one app on the host's `redis.asyncio.Redis` client.
 
 - WAKE-1: `key_prefix` is one segment matching `[a-z0-9][a-z0-9-]*`; anything else raises `ValueError` naming `key_prefix`.
 
 ### `checked_segment(value, *, argument)`
 
+Decided by the head.
+
 - WAKE-2: The check `WakeChannel` applies to `key_prefix`: it returns `value` when it is one segment matching `[a-z0-9][a-z0-9-]*` and raises `ValueError` naming `argument` otherwise. A host that derives a prefix, such as `<prefix>-agents`, validates it with this before it builds a channel.
 
 ### `await channel.publish(address)`
+
+Ruled by the operator.
 
 - WAKE-3: One `PUBLISH` of `address`, the name of what changed and never its content, with a traceparent in the caller's trace, whose span under logline v1.9.0 or later is the publication step's (`wake_publication.ended`), so a receiving handler's lines hang under that step; none outside a trace.
 - WAKE-4: It is sent under the host client's `Retry` like every other command on that client, so a publish whose reply was lost can reach Redis more than once and a wake can arrive twice.
@@ -25,6 +31,8 @@ The wake channel of one app on the host's `redis.asyncio.Redis` client.
 - WAKE-7: That is a bounded time only with `retries >= 0` in the client's `Retry` and with `socket_timeout` and `socket_connect_timeout` set to a number: redis-py's default for each is none on 5.3 and 5 seconds on 8.2. A client that `Redis(host=..., port=...)` builds without `retry` has redis-py's own default, which on redis-py 8 sends up to 11 times; a client built with `Redis.from_url(...)` or from a connection pool without `retry` has the connection class's own `Retry(NoBackoff(), 0)`, one attempt, so a lost reply raises at once. tandem checks none of this and states no formula.
 
 ### `channel.following(*, on_resync, on_wake, on_failed, ready_within)`
+
+Decided by the head.
 
 An async context manager that follows the channel for the host on a pub/sub connection of its own.
 
@@ -42,11 +50,15 @@ An async context manager that follows the channel for the host on a pub/sub conn
 
 ### `Wake(address, traceparent=None)`
 
+Decided by the head.
+
 A pod published `address` while it was in the trace `traceparent`; None when its sender had none.
 
 - WAKE-18: It is the sender's value as received: tandem validates nothing, and logline's `unit_trace`, which `following` wraps the handler in, starts a new trace for a malformed one.
 
 ### `Deadlines(redis, *, key_prefix, kind, claim_for)`
+
+Decided by the head.
 
 The deadlines of one `kind` of one app.
 
@@ -55,10 +67,14 @@ The deadlines of one `kind` of one app.
 
 ### `await deadlines.set(key, due_in)`
 
+Decided by the head.
+
 - DEADLINE-3: `key` comes due `due_in` after now on Redis `TIME` (a pod's clock is never read).
 - DEADLINE-4: A `key` that already waits is re-armed; a `key` that a worker holds is re-armed too and the claim is void, so that worker's later `done` returns False and leaves the new deadline.
 
 ### `await deadlines.arm(key, due_in)`
+
+Decided by the head.
 
 - DEADLINE-13: A `key` that neither waits nor is claimed comes due `due_in` after now on Redis `TIME`, and `arm` returns True.
 - DEADLINE-14: `arm` returns False and changes nothing for a `key` that waits, due or not, for a `key` a live claim holds (that holder's later `done` returns True), and for a `key` whose claim ran out and that nobody took over (the next `claim_due` takes it over).
@@ -66,28 +82,40 @@ The deadlines of one `kind` of one app.
 
 ### `await deadlines.recur(due, due_in)`
 
+Decided by the head.
+
 - DEADLINE-17: Finishes `due`'s claim and makes its key come due `due_in` after now on Redis `TIME`, in one step, only while `due`'s token is the key's current one (the check `done` makes); True then.
 - DEADLINE-18: Once the token is gone (a takeover, a `set`, a `cancel`, a `done`, an earlier `recur`, a Redis restart) it returns False and changes nothing, so a new holder's claim stays and its `done` returns True.
 - DEADLINE-19: A key `recur` re-arms is never absent between its run and its next due time, so a concurrent `arm` of another pod returns False.
 
 ### `await deadlines.cancel(key)`
 
+Decided by the head.
+
 - DEADLINE-5: Removes `key`, waiting or claimed, and voids its claim. True when there was something to remove.
 
 ### `await deadlines.claim_due(*, limit)`
+
+Decided by the head.
 
 - DEADLINE-6: Claims at most `limit` keys that are due, and then keys whose claim ran out, each under a fresh random 128-bit token, and returns them as `Due`s.
 - DEADLINE-7: `limit` is at least 1, or it raises `ValueError` naming the argument.
 
 ### `await deadlines.extend(due)`
 
+Decided by the head.
+
 - DEADLINE-8: Holds the claim for another `claim_for`. False once its token is gone or the claim ran out.
 
 ### `await deadlines.done(due)`
 
+Decided by the head.
+
 - DEADLINE-9: Finishes the claim and removes the key. False once its token is gone.
 
 ### `await deadlines.serve_due(handle, *, every, reconcile=None)`
+
+Decided by the head.
 
 - DEADLINE-21: Runs until cancelled. Each `every` it runs `reconcile` when given, claims the due keys in small batches until none is due, and calls `await handle(due)` for each, so every due key reaches a handler at least once.
 - DEADLINE-22: While `handle` runs its claim is extended every `claim_for / 3`; a failed or refused extension stops, and the handling line says so with `claim_kept`; `handle` is never cancelled when its claim runs out; an exception that is no `StoreError` from an extension ends the loop.
@@ -108,9 +136,13 @@ One claim: the deadline's key and its token.
 
 ### `deadlines.keys`
 
+Decided by the head.
+
 - DEADLINE-10: The `DeadlineKeys` (`due`, `claimed`, `claim`), the three key names of the kind, for a caller's script that runs `LUA_KIT`'s transitions on them. A script gets them as `KEYS` in the order `due`, `claimed`, `claim` (`[keys.due, keys.claimed, keys.claim]`) and builds the `keys` table of `LUA_KIT` with `local keys = {due = KEYS[1], claimed = KEYS[2], claim = KEYS[3]}`.
 
 ### `Script(redis, source)`
+
+Ruled by the operator.
 
 A caller's Lua, run after `LUA_KIT`.
 
@@ -121,6 +153,8 @@ A caller's Lua, run after `LUA_KIT`.
 
 ### `Leases(redis, *, key_prefix, family, lasts, claim_for)`
 
+Decided by the head.
+
 The leases of one `family` of one app. A lease lasts `lasts` after its latest renewal; a claim on a lapse holds for `claim_for`.
 
 - LEASE-1: `key_prefix` and `family` are each one segment matching `[a-z0-9][a-z0-9-]*`; anything else raises `ValueError` naming the argument.
@@ -129,15 +163,21 @@ The leases of one `family` of one app. A lease lasts `lasts` after its latest re
 
 ### `await leases.renew(holder)`
 
+Ruled by the operator.
+
 - LEASE-4: Keeps the lease of `holder` for another `lasts` on Redis `TIME` and returns a `Renewal`.
 - LEASE-5: A lease that is not live (never started, ended, or expired) starts anew under a fresh random 128-bit generation with `started=True`; exactly one of several concurrent renewals sees it.
 - LEASE-22: `started` is True whenever the generation this renewal proposed is the live one afterwards, so a renewal that a reply lost under the client's `Retry` replayed still reads as the start it was.
 
 ### `await leases.end(holder, generation)`
 
+Decided by the head.
+
 - LEASE-6: Ends the live lease of `generation` at once and queues its lapse as due now. False, and nothing changes, when `generation` is not the holder's current one or the lease is no longer live.
 
 ### `await leases.state(holders)`
+
+Ruled by the operator.
 
 - LEASE-7: A `dict` from each holder to a `LeaseState(liveness, generation, remaining)`, read in one script that renews and starts nothing. ALIVE while its lease is live, with its `generation` and the `remaining` time.
 - LEASE-8: Otherwise UNKNOWN until `lasts` have passed since the app's epoch, then GONE, and `generation` and `remaining` are None. The epoch is the Redis time of the first command of any pod after Redis lost its data, so a restart reads UNKNOWN, not GONE, for `lasts`; a host reconciles after the restart. A host that did not start the lease reads its generation here, for example to accept an add under the agent's current generation and later end only what that generation made on a `Lapse`.
@@ -145,9 +185,13 @@ The leases of one `family` of one app. A lease lasts `lasts` after its latest re
 
 ### `await leases.live()`
 
+Ruled by the operator.
+
 - LEASE-10: A `Roster(holders, settled)`, read in one script: every live holder, and whether `lasts` have passed since the epoch. A roster that is not `settled` may miss holders that a restart took.
 
 ### `leases.kept(holder, *, every)`
+
+Decided by the head.
 
 - LEASE-11: An async context manager that renews `holder` once before the block runs, then every `every`, and ends the lease at exit.
 - LEASE-12: It yields a `Hold` whose `generation` follows each renewal, so a holder that lapsed and started again shows the new one.
@@ -157,6 +201,8 @@ The leases of one `family` of one app. A lease lasts `lasts` after its latest re
 
 ### `await leases.serve_lapses(handle, *, every)`
 
+Decided by the head.
+
 - LEASE-16: Runs until cancelled. Each `every` it sweeps expired leases into the lapse queue and claims the due lapses in small batches until none is due, and calls `await handle(lapse)` for each, at least once.
 - LEASE-17: While `handle` runs its claim is extended every `claim_for / 3`; a failed or refused extension stops, and the handling line says so with `claim_kept`; `handle` is never cancelled; an exception that is no `StoreError` from an extension ends the loop.
 - LEASE-18: `done` follows a `handle` that returns; one that raises is logged and its lapse returns to a worker when its claim runs out.
@@ -165,9 +211,13 @@ The leases of one `family` of one app. A lease lasts `lasts` after its latest re
 
 ### `leases.keys`, `leases.lasts`
 
+Decided by the head.
+
 - LEASE-23: The `LeaseKeys` (`epoch`, `expiry`, `generation`) and the `lasts` of the family, for a host's script that calls `tandem.lease_state`. A script gets the keys as `KEYS` in the order `epoch`, `expiry`, `generation` and builds the table with `local keys = {epoch = KEYS[1], expiry = KEYS[2], generation = KEYS[3]}`. The lapse queue's keys are not public.
 
 ### `Locks(redis, *, key_prefix, family, lasts)`
+
+Decided by the head.
 
 The locks of one `family` of one app. A lock lasts `lasts` after its latest start or extension.
 
@@ -176,21 +226,29 @@ The locks of one `family` of one app. A lock lasts `lasts` after its latest star
 
 ### `await locks.acquire(name)`
 
+Ruled by the operator.
+
 - LOCK-3: Starts the lock on `name` under a fresh random 128-bit generation and returns it, or returns None when a live lock holds `name`, the holder asking again included: a lock is not re-entrant, and `acquire` never extends one.
 - LOCK-4: After a Redis restart it returns None until `lasts` have passed since the app's epoch. None therefore means "not yours yet": it answers a live holder and the `lasts` after a restart alike, so a host retries later or gives up and never reads None as a fault.
 - LOCK-10: A reply lost under the client's `Retry` replays `acquire` to the same generation.
 
 ### `await locks.extend(name, generation)`
 
+Ruled by the operator.
+
 - LOCK-5: Keeps the live lock of `generation` for another `lasts` on Redis `TIME`. False, and nothing changes, for an absent, foreign or expired generation, even when nobody took the name since.
 
 ### `await locks.release(name, generation)`
+
+Ruled by the operator.
 
 - LOCK-6: Ends the live lock of `generation` at once; the next `acquire` gets a new generation. False, and nothing changes, for any other generation.
 - LOCK-7: tandem has no release without the generation: a crashed holder's lock runs out after `lasts`.
 - LOCK-11: A reply lost under the client's `Retry` replays a `release` that succeeded as False.
 
 ### `locks.held(name, generation, *, every, cancel_on_loss=True)`
+
+Decided by the head.
 
 - LOCK-12: An async context manager that extends the lock of `generation` once before the block runs, then every `every`, and releases it at exit unless it was lost.
 - LOCK-13: `every` is a positive `timedelta` below `lasts`, or the call raises `ValueError` naming `every`.
@@ -201,13 +259,19 @@ The locks of one `family` of one app. A lock lasts `lasts` after its latest star
 
 ### `await locks.state(name)`
 
+Ruled by the operator.
+
 - LOCK-8: A `LockState(liveness, generation, remaining)`, read in one script. ALIVE while held, with the holder's `generation` and the `remaining` time; GONE when free; UNKNOWN until `lasts` have passed since the epoch when Redis may have lost the lock.
 
 ### `locks.keys`, `locks.lasts`
 
+Decided by the head.
+
 - LOCK-9: The `LockKeys` (`epoch`, `expiry`, `generation`) and the `lasts` of the family, for a host's script that calls `tandem.lock_state`. A script gets the keys as `KEYS` in the order `epoch`, `expiry`, `generation` and builds the table with `local keys = {epoch = KEYS[1], expiry = KEYS[2], generation = KEYS[3]}`.
 
 ### `Slots(redis, *, key_prefix, family, lasts)`
+
+Decided by the head.
 
 The counted holds of one `family` of one app. A hold lasts `lasts` after its take.
 
@@ -215,6 +279,8 @@ The counted holds of one `family` of one app. A hold lasts `lasts` after its tak
 - SLOT-2: A pool is any string.
 
 ### `await slots.take(limits)`
+
+Ruled by the operator.
 
 `limits` maps a pool to its cap.
 
@@ -225,6 +291,8 @@ The counted holds of one `family` of one app. A hold lasts `lasts` after its tak
 - SLOT-6: A reply lost under the client's `Retry` replays the take with the same random part, which returns the same token, so the hold counts once. A take that raised `StoreError` may still have granted a hold, because the script may have run and only the reply been lost; the hold then occupies its slots until `lasts` runs out, so the host treats the take as refused and does not retry it in a loop that would fill the pool.
 
 ### `await slots.release(token)`
+
+Decided by the head.
 
 - SLOT-7: Ends the hold of `token` in all its pools and returns True only when the hold was live. False, and nothing changes, for an unknown token; an expired token returns False and its entry is removed on the way.
 - SLOT-8: A reply lost under the client's `Retry` replays a release that succeeded as False. There is no renewal and no count to read.
@@ -279,41 +347,61 @@ Lua that defines the table `tandem`; `Script` prepends it. `keys` of the deadlin
 
 ### `tandem.now_ms()`
 
+Decided by the head.
+
 - LUA-1: Redis `TIME` in milliseconds.
 
 ### `tandem.epoch_settled(epoch_key, now_ms, lasts_ms)`
+
+Ruled by the operator.
 
 - LUA-2: Creates the app's epoch at `now_ms` when absent and returns true once `lasts_ms` have passed since it.
 
 ### `tandem.deadline_set(keys, key, due_in_ms)`
 
+Decided by the head.
+
 - LUA-3: The transition of `Deadlines.set`: the key waits for `due_in_ms` from now and its claim is void. Returns the due in ms.
 
 ### `tandem.deadline_arm(keys, key, due_in_ms)`
+
+Decided by the head.
 
 - LUA-8: The transition of `Deadlines.arm`: `deadline_set` only while `deadline_state` reads nil. Returns 1 when it armed, else 0.
 
 ### `tandem.deadline_cancel(keys, key)`
 
+Decided by the head.
+
 - LUA-4: The transition of `Deadlines.cancel`. Returns 1 or 0.
 
 ### `tandem.deadline_state(keys, key)`
+
+Decided by the head.
 
 - LUA-5: Reads without changing: `{'waiting', due_ms}` while the key waits, `{'claimed', claim_until_ms}` while a claim holds it, nil otherwise. A claim past its expiry that nobody took over still reads as claimed.
 
 ### `tandem.lock_state(keys, name, lasts_ms)`
 
+Ruled by the operator.
+
 - LUA-6: Reads a lock without changing it, apart from creating the epoch when absent. `keys` has the fields `epoch`, `expiry` and `generation` (`locks.keys`); `lasts_ms` is `locks.lasts` in ms. Returns `{'held', generation, expires_ms}` while a live lock holds `name`, `{'unknown'}` while it is absent and `lasts_ms` have not passed since the epoch, and nil when it is free. `if tandem.lock_state(...) then` therefore refuses unless the lock is free and settled, so a host's admit script reads the lock and writes its own state in one atomic step.
 
 ### `tandem.lease_state(keys, holder, lasts_ms)`
+
+Decided by the head.
 
 - LUA-9: Reads a lease without changing it, apart from creating the epoch when absent. `keys` has the fields `epoch`, `expiry` and `generation` (`leases.keys`); `lasts_ms` is `leases.lasts` in ms. Returns `{'live', generation, expires_ms}` while `holder`'s lease is live (its expiry after Redis `TIME`), `{'unknown'}` while it is absent and `lasts_ms` have not passed since the epoch, and nil otherwise; a lease past its expiry reads so before any sweep. A fence writes only on `'live'` with its own generation, so every other reply refuses, whatever `lasts_ms` the host passes.
 
 ### `tandem.wake(channel, address, traceparent)`
 
+Decided by the head.
+
 - LUA-7: One `PUBLISH` of `address` inside the script, atomic with its writes; `channel` is `wake_channel(key_prefix)`. `traceparent` is optional: a Lua script cannot read the trace, so a host passes `current_traceparent()` from Python as an argument, and without it the wake carries none. Returns the number of subscribers reached.
 
 ### `wake_channel(key_prefix)`
+
+Decided by the head.
 
 - WAKE-19: The name of the wake channel, for `tandem.wake`.
 
@@ -323,37 +411,53 @@ The record `deadlines.keys` returns.
 
 ### `StoreError`
 
+Decided by the head.
+
 - STORE-1: Redis refused or timed out.
 - STORE-2: The cause is chained.
 
 ### `tandem.testing.settle_epoch(redis, *, key_prefix)`
 
+Decided by the head.
+
 - TESTING-1: Test-only helper for a host's tests (`await`, with a `redis.asyncio.Redis`): sets the app's epoch so far in the past that every lease and lock family of `key_prefix` reads settled at once, with no knowledge of tandem's key layout. Production code that settles the epoch breaks the restart grace: after a Redis restart it reads GONE or free for what Redis lost, where it must read UNKNOWN until `lasts` have passed.
 
 ### `tandem.testing.FakeWakeBus()`
 
+Decided by the head.
+
 - TESTING-2: Test-only: the pods of one app in one test, without Redis. `bus.pod()` returns the `FakeWakeChannel` of one more pod; what any pod publishes reaches every pod that follows, the publisher's own included.
 
 ### `FakeWakeChannel`
+
+Decided by the head.
 
 - TESTING-3: Test-only: a pod's `publish(address)` and `following(*, on_resync, on_wake, on_failed, ready_within)` with the behaviour of `WakeChannel`'s (same code for `following`: the first confirmation, `ready_within`, the split of a failure before and after entry, the sender's trace, the order and the exit), proven by the same cells against real Redis. It logs no `wake_publication.ended`. It has no outage to ride out; the controls make it lose what Redis would.
 - TESTING-4: `resync()` confirms the following again, as a reconnect does; `withhold_confirmation()` leaves a following unconfirmed until `resync()` is called while it is subscribed (a `resync()` before any following keeps the withholding), so its entry raises `StoreError(outage=True)` after `ready_within` and it hears no wake before the confirmation; `refuse()` ends every following with a refusal `StoreError`, and the next entry raises it. Production code must not use it.
 
 ### `FakeWakeChannel.fail_publishes(*errors)`
 
+Decided by the head.
+
 - TESTING-5: Test-only: each of the next publishes of that pod raises the next given `StoreError`, in order, and delivers nothing; a later call queues behind the errors not yet raised, and publishes deliver again once none is left.
 
 ### `FakeWakeChannel.hold_publishes()`
+
+Decided by the head.
 
 - TESTING-6: Test-only: returns a `PublishHold`; publishes of that pod made while it holds stay pending and deliver nothing, and `release()` lets them finish and deliver in the order they were made. A publish whose caller is cancelled while held delivers nothing. No timing is involved.
 
 ### `tandem.testing.aged_epoch(*, key_prefix, ran_for=None)`
 
+Decided by the head.
+
 - TESTING-7: Test-only: returns an `EpochSet(key, value)`, a `NamedTuple` that unpacks into `redis.set(*epoch)` on any client (sync, async or a fakeredis server), holding the app's epoch key and a value, with no knowledge of tandem's key layout. With `ran_for`, a positive `timedelta`, it dates the app's Redis as having run for `ran_for`: a lease or lock family whose `lasts` is at most `ran_for` reads settled, a longer one still reads UNKNOWN. With `None` it returns the value `settle_epoch` sets, which settles every family at once. A `ran_for` that is no positive `timedelta` raises `ValueError` naming `ran_for`. The value is on the test machine's clock, which matches Redis `TIME` only where Redis runs on that machine (a container on it, or fakeredis). Production code must not call it, as for `settle_epoch`.
 
 ## Redis layout and retries
 
-LAYOUT-1, LAYOUT-3, LAYOUT-8, LAYOUT-12 and WAKE-19 name literal keys and channels that only `tandem.keys` writes; no test restates them, so the review of a diff that changes `tandem.keys` is their proof, and the key-literal check keeps every other module from writing one.
+Ruled by the operator.
+
+LAYOUT-1, LAYOUT-3, LAYOUT-8, LAYOUT-12 and WAKE-19 name literal keys and channels that only `tandem.keys` writes. Tests cite all five and observe the keys and the channel through `tandem.keys`, so no test restates a literal, and the key-literal check keeps every other module from writing one.
 
 - LAYOUT-1: The leases of a family live in `<key_prefix>:tandem:v1:l:<family>:expiry` and `...:generation`, its lapse
   queue in `...:l:<family>:lapse:{due,claimed,claim}` and the app's epoch in `<key_prefix>:tandem:v1:epoch`.
@@ -418,6 +522,8 @@ LAYOUT-1, LAYOUT-3, LAYOUT-8, LAYOUT-12 and WAKE-19 name literal keys and channe
 - DEADLINE-20: A `recur` that the client's `Retry` runs again after its first attempt succeeded finds its token gone, returns False and leaves the key waiting at the first attempt's due time. False from `recur` means this call changed nothing: the key then waits (a replay, a `set`), is held by another claim (a takeover) or is absent (a `cancel`, a `done`, a Redis restart, which duty 3's reconcile `arm` repairs). A `recur` that raises `StoreError` leaves the claim's end uncertain, so the due time may run again after `claim_for` under the host's fence, as a raised `done` does.
 
 ## What tandem logs
+
+Ruled by the operator.
 
 - LOG-1: Every line goes through the standard-library logger `tandem.<module>` as logline's event contract defines
   it (README of logline, "Fleet standard"): the message is the literal event, the fields are `extra=`. A host
