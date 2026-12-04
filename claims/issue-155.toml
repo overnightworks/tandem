@@ -1,8 +1,0 @@
-claim_id = "ee337fb660e442949089befe4fc82d2b"
-agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
-role = "builder"
-base = "33aa88174066e55de51855cea494a96189e62b12"
-branch = "claude/issue-155-production-errors-backoff-is-the-one-bac"
-scope = ["quality/baseline.toml", "src/tandem/deadlines.py", "src/tandem/errors.py", "src/tandem/leases.py", "src/tandem/wake.py", "tests/conftest.py", "tests/support/proxy.py", "tests/test_deadlines_serve_shared.py", "tests/test_errors_backoff.py", "tests/test_leases_serve.py", "tests/test_wake_resubscribe.py"]
-opened_commit = "cafcb352af0631b3fc2fa10fc0afc479762da297"
-whole_reason = "The one schedule is decided in four production files and its two lower-bound assertions and the refusal cell sit in the tests of exactly those loops, so splitting would leave two owners of the schedule or a helper without a caller."
