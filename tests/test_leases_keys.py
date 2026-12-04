@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 from tandem import Deadlines, Leases
 from tandem.keys import deadline_keys, lapse_keys, lease_keys, wake_channel
 from tests.support.leases import Handled, serving
+from tests.support.slots import keys_of
 
 LASTS = timedelta(milliseconds=200)
 
@@ -42,6 +43,31 @@ async def test_a_family_named_like_a_fixed_key_shares_no_key_and_meets_no_wrongt
 
     assert own.isdisjoint(others)
     assert [due.key for due in claimed] == ["room-1"]
+
+
+async def test_a_renewed_lease_leaves_its_expiry_generation_and_epoch_and_a_lapse_its_queue(
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_leases: Callable[..., Leases],
+    observer: Redis,
+    key_prefix: str,
+):
+    """Spec: LAYOUT-1."""
+    leases = new_leases(make_client(redis_url), family="owner", lasts=LASTS)
+    keys = lease_keys(key_prefix, "owner")
+    queue = set(vars(lapse_keys(key_prefix, "owner")).values())
+
+    await leases.renew("pod-a")
+    after_renew = await keys_of(observer, key_prefix)
+    handled = Handled(hold=True)
+    async with serving(leases, handled):
+        await handled.received()
+        while_claimed = await keys_of(observer, key_prefix)
+        handled.release()
+
+    assert after_renew == {keys.epoch, keys.expiry, keys.generation}
+    assert while_claimed <= {keys.epoch, keys.expiry, keys.generation} | queue
+    assert while_claimed & queue
 
 
 @pytest.mark.parametrize(

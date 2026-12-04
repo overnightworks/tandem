@@ -16,7 +16,7 @@ async def test_every_key_after_use_is_the_slot_key(
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LAYOUT-9."""
+    """Spec: LAYOUT-8, LAYOUT-9."""
     slots = new_slots(make_client(redis_url))
     token = await slots.take({"global": 2, "person-a": 1})
     assert token is not None

@@ -52,7 +52,7 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LAYOUT-13."""
+    """Spec: LAYOUT-12, LAYOUT-13."""
     client = make_client(redis_url)
     kinds = ["wake", "epoch", "d", "l"]
     by_kind = {kind: new_deadlines(client, kind=kind) for kind in kinds}
