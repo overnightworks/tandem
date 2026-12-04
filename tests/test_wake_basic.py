@@ -4,15 +4,13 @@ from collections.abc import Awaitable, Callable
 import pytest
 from logline import current_traceparent, unit_trace
 from redis.asyncio import Redis
-from redis.asyncio.client import PubSub
 
 from tandem import StoreError, Wake, WakeChannel, checked_segment
 from tandem.keys import wake_channel
-from tandem.wake import Resubscribed
 from tests.support.backends import Backend
 from tests.support.logs import LogLines
 from tests.support.reader import Reader, Resynced
-from tests.support.waiting import BOUND, until, within
+from tests.support.waiting import BOUND, block_loop_for, until, within
 
 
 async def test_resubscribed_comes_first_and_every_wake_after_it(backend: Backend, key_prefix: str):
@@ -179,41 +177,21 @@ def test_checked_segment_returns_a_prefix_that_wake_channel_accepts(value: str):
     WakeChannel(Redis(), key_prefix=value)
 
 
-class _IdleBeforeEveryReadAfterTheFirst(WakeChannel):
-    """A channel whose loop clock passes `idle` seconds before each read that follows the first.
-
-    redis-py sends its PING at a read that starts after the clock passed the health-check interval.
-    """
-
-    def __init__(self, redis: Redis, *, key_prefix: str, idle: float) -> None:
-        super().__init__(redis, key_prefix=key_prefix)
-        self._idle = idle
-        self.reads_started = 0
-
-    async def _next_event(self, pubsub: PubSub) -> Wake | Resubscribed:
-        if self.reads_started:
-            clock = asyncio.get_running_loop()
-            idle_until = clock.time() + self._idle
-
-            async def idle_has_passed() -> bool:
-                return clock.time() > idle_until
-
-            await until(idle_has_passed)
-        self.reads_started += 1
-        return await super()._next_event(pubsub)
-
-
 async def test_a_client_that_checks_its_connection_health_still_yields_only_wakes(
     redis_url: str, make_client: Callable[..., Redis], key_prefix: str
 ):
     interval = 0.05
-    channel = _IdleBeforeEveryReadAfterTheFirst(
-        make_client(redis_url, health_check_interval=interval),
-        key_prefix=key_prefix,
-        idle=2 * interval,
+    channel = WakeChannel(
+        make_client(redis_url, health_check_interval=interval), key_prefix=key_prefix
     )
     publisher = WakeChannel(make_client(redis_url), key_prefix=key_prefix)
     handled: list[Wake] = []
+
+    def handle(wake: Wake) -> None:
+        handled.append(wake)
+        # redis-py sends its PING at a read that starts after the interval passed; the handler
+        # cannot await, so it holds the loop, and the next read starts after the interval.
+        block_loop_for(2 * interval)
 
     def handled_count(count: int) -> Callable[[], Awaitable[bool]]:
         async def handled_so_far() -> bool:
@@ -223,18 +201,12 @@ async def test_a_client_that_checks_its_connection_health_still_yields_only_wake
 
     async with channel.following(
         on_resync=lambda: None,
-        on_wake=handled.append,
+        on_wake=handle,
         on_failed=lambda error: pytest.fail(f"the following failed: {error!r}"),
         ready_within=BOUND,
     ):
         await publisher.publish("a")
         await until(handled_count(1))
-
-        async def third_read_started() -> bool:
-            return channel.reads_started >= 3
-
-        # The read after "a" sends its PING when it starts: its reply precedes "b".
-        await until(third_read_started)
         await publisher.publish("b")
         await until(handled_count(2))
 
