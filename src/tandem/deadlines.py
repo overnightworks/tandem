@@ -11,7 +11,7 @@ from typing import NoReturn, Protocol, cast
 from logline import StepTimer, unit_trace
 
 from tandem.client import Client
-from tandem.errors import BACKOFF_FIRST_SECONDS, StoreError, failure_reason, next_backoff
+from tandem.errors import Backoff, StoreError, failure_reason
 from tandem.keys import DeadlineKeys, deadline_keys
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_span, milliseconds
@@ -210,12 +210,8 @@ class Deadlines(DeadlineQueue):
             handle,
             every=every,
             before_claim=reconcile,
-            back_off=self._back_off,
             lines=_DeadlineLines(self._kind),
         )
-
-    async def _back_off(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
 
 
 class ServingLines(Protocol):
@@ -383,7 +379,6 @@ async def serve_queue(
     *,
     every: timedelta,
     before_claim: Callable[[], Awaitable[None]] | None,
-    back_off: Callable[[float], Awaitable[None]],
     lines: ServingLines,
     due_fields: Callable[[Due], Mapping[str, str]] | None = None,
 ) -> NoReturn:
@@ -396,13 +391,12 @@ async def serve_queue(
     """
     pause = checked_span(every, argument="every").total_seconds()
     serving = _Serving(queue, handle, before_claim, lines, due_fields)
-    backoff = BACKOFF_FIRST_SECONDS
+    backoff = Backoff()
     while True:
         if await serving.round():
-            await back_off(backoff)
-            backoff = next_backoff(backoff)
+            await asyncio.sleep(backoff.next_delay())
             continue
-        backoff = BACKOFF_FIRST_SECONDS
+        backoff.reset()
         await asyncio.sleep(pause)
 
 

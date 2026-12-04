@@ -269,8 +269,7 @@ class Leases:
         self._family = family
         self._lasts = checked_span(lasts, argument="lasts")
         self._keys = lease_keys(key_prefix, family)
-        self._lapse_keys = lapse_keys(key_prefix, family)
-        self._lapses = DeadlineQueue(redis, self._lapse_keys, claim_for)
+        self._lapses = DeadlineQueue(redis, lapse_keys(key_prefix, family), claim_for)
         self._scripts = ScriptFamily(
             redis, _key_names(self._keys, self._lapses.keys), milliseconds(lasts)
         )
@@ -423,16 +422,12 @@ class Leases:
             handle_due,
             every=every,
             before_claim=self._sweep_expired,
-            back_off=self._back_off,
             lines=_LapseLines(self._family),
             due_fields=lapse_fields,
         )
 
     async def _sweep_expired(self) -> None:
         await self._scripts.run(_SWEEP)
-
-    async def _back_off(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
 
     def _lease_state(self, reply: list[object]) -> LeaseState:
         liveness = _LIVENESS_OF_REPLY[cast(int, reply[0])]

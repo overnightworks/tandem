@@ -261,14 +261,19 @@ async def backend(
 
 @pytest.fixture
 async def refused_store(
+    request: pytest.FixtureRequest,
     proxy: TcpProxy,
     url_denying: Callable[[str], Awaitable[str]],
     observer: Redis,
     key_prefix: str,
     make_client: Callable[..., Redis],
 ) -> StoreFailure:
-    """A refusal of the store's commands that a test begins and ends; allowed until it begins."""
-    client = make_client(await url_denying("flushall"))
+    """A refusal of the store's commands that a test begins and ends; allowed until it begins.
+
+    The command the client is denied from the start is the fixture's parameter, `flushall` when a
+    test gives none.
+    """
+    client = make_client(await url_denying(getattr(request, "param", "flushall")))
     return StoreFailure(FailureReason.REFUSED, client, proxy, observer, key_prefix)
 
 

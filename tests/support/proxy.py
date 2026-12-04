@@ -7,6 +7,7 @@ from collections.abc import Callable, Coroutine
 from enum import Enum, auto
 from typing import Any
 
+from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.waiting import BOUND_SECONDS
 
 
@@ -103,6 +104,15 @@ class TcpProxy:
         """The loop-clock seconds between consecutive connection attempts refused since the last
         cut, in order."""
         return tuple(later - earlier for earlier, later in itertools.pairwise(self._refused_at))
+
+    def assert_refusals_backed_off(self) -> None:
+        """The first two refusal gaps are at least the schedule's first two delays, within 10 %.
+
+        A loop is slower than a schedule under load, never faster: only lower bounds hold.
+        """
+        first, second, *_ = self.refusal_gaps
+        assert first >= 0.9 * BACKOFF_FIRST_SECONDS
+        assert second >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
 
     async def requests_stalled(self) -> None:
         """Wait until a request waits at the stall."""

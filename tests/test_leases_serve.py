@@ -1,7 +1,7 @@
 import asyncio
 import signal
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
@@ -9,7 +9,6 @@ from logline import Outcome
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
-from tandem.errors import FailureReason
 from tandem.keys import lapse_keys
 from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
@@ -181,28 +180,25 @@ _LOGGER = LapseEntry.logger
 
 
 @pytest.mark.parametrize(
-    ("denied_from_start", "denied_while_handling", "lapse_count"),
+    ("refused_store", "denied_while_handling", "lapse_count"),
     [("evalsha", None, 0), ("hset", None, 0), ("flushall", "zrem", 1)],
     ids=["at the sweep", "at the first claim", "after the first claim"],
+    indirect=["refused_store"],
 )
 async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses_goes_on(
-    denied_from_start: str,
+    refused_store: StoreFailure,
     denied_while_handling: str | None,
     lapse_count: int,
-    url_denying: Callable[[str], Awaitable[str]],
     redis_url: str,
     observer: Redis,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
     lapse_entry: LapseEntry,
-    proxy: TcpProxy,
     key_prefix: str,
     log_lines: LogLines,
 ):
     """Spec: LOG-11, LOG-26, LEASE-20."""
-    client = make_client(await url_denying(denied_from_start))
-    refusal = StoreFailure(FailureReason.REFUSED, client, proxy, observer, key_prefix)
-    leases = lapse_entry.plain(client)
+    leases = lapse_entry.plain(refused_store.client)
     await new_leases(make_client(redis_url), lasts=LASTS, claim_for=CLAIM_FOR).renew("pod-a")
     running = Handled(hold=True)
 
@@ -214,7 +210,7 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
             )
             running.release()
         (failure, *_) = await log_lines.await_of("lapse_round.ended", _LOGGER)
-        await refusal.until_failed(2)
+        await refused_store.until_failed(2)
         assert not task.done()
 
     assert (failure["level"], failure["outcome"], failure["reason"]) == (

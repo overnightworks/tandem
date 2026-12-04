@@ -15,11 +15,10 @@ from redis.asyncio.client import PubSub
 
 from tandem.client import Client
 from tandem.errors import (
-    BACKOFF_FIRST_SECONDS,
+    Backoff,
     FailureReason,
     StoreError,
     is_outage,
-    next_backoff,
     store_error,
 )
 from tandem.keys import wake_channel
@@ -152,7 +151,7 @@ class WakeChannel(Following):
             raise store_error(f"publish to {self._channel}", error) from error
 
     async def _received(self) -> AsyncGenerator[Wake | Resubscribed]:
-        backoff = BACKOFF_FIRST_SECONDS
+        backoff = Backoff()
         failed_attempts = 0
         while True:
             pubsub = self._redis.pubsub(ignore_subscribe_messages=False)
@@ -161,7 +160,7 @@ class WakeChannel(Following):
                 while True:
                     event = await self._next_event(pubsub)
                     if isinstance(event, Resubscribed):
-                        backoff = BACKOFF_FIRST_SECONDS
+                        backoff.reset()
                         self._log_confirmed(failed_attempts)
                         failed_attempts = 0
                     yield event
@@ -177,8 +176,7 @@ class WakeChannel(Following):
                 self._log_lost(error, failed_attempts)
             finally:
                 await self._close(pubsub)
-            await self._wait(backoff)
-            backoff = next_backoff(backoff)
+            await asyncio.sleep(backoff.next_delay())
 
     async def _next_event(self, pubsub: PubSub) -> Wake | Resubscribed:
         while True:
@@ -192,9 +190,6 @@ class WakeChannel(Following):
                 continue
             if event is not None:
                 return event
-
-    async def _wait(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
 
     async def _close(self, pubsub: PubSub) -> None:
         connection = pubsub.connection

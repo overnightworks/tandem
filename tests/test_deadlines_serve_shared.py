@@ -9,7 +9,6 @@ from logline import Outcome, StepTimer
 from redis.asyncio import Redis
 
 from tandem import StoreError
-from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.deadlines import (
     SERVING_EVERY,
     ended,
@@ -137,7 +136,7 @@ async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_i
 
     async with entry.serving(entry.plain(proxied_outage.client), entry.handler()):
         await proxied_outage.until_failed(3)
-        gaps = proxy.refusal_gaps
+        proxy.assert_refusals_backed_off()
         await proxied_outage.end()
         failure, recovery = await log_lines.await_of(entry.round_event, entry.logger, count=2)
 
@@ -150,9 +149,6 @@ async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_i
     assert "failed_run_count" not in failure
     assert (recovery["level"], recovery["outcome"]) == ("info", Outcome.OK)
     await proxied_outage.assert_counted_by(recovery["failed_run_count"])
-    # A loop is slower than a schedule under load, never faster: only lower bounds hold.
-    assert gaps[0] >= 0.9 * BACKOFF_FIRST_SECONDS
-    assert gaps[1] >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
     assert len(log_lines.of(entry.round_event, entry.logger)) == 2
 
 

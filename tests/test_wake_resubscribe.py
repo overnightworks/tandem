@@ -11,7 +11,6 @@ from redis.backoff import ConstantBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tandem import Wake, WakeChannel
-from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.host import ScenarioHost
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -146,7 +145,7 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
         await reader.next_resynced()
         proxy.cut()
         await proxy.attempts_reached(3)
-        gaps = proxy.refusal_gaps
+        proxy.assert_refusals_backed_off()
         refused = proxy.attempts
         assert reader.running
         proxy.restore()
@@ -155,9 +154,6 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
         await publisher.publish("next")
         assert await reader.next_wake() == Wake("next")
         assert reader.drain() == []
-    # A loop is slower than a schedule under load, never faster: only lower bounds hold.
-    assert gaps[0] >= 0.9 * BACKOFF_FIRST_SECONDS
-    assert gaps[1] >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
     subscription = [
         line
         for line in log_lines.of_logger("tandem.wake")
