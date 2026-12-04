@@ -9,13 +9,14 @@ from logline import Outcome
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
+from tandem.errors import FailureReason
 from tandem.keys import lapse_keys
-from tests.support.backoffs import Backoffs
 from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.serving import CLAIM_FOR, LASTS, LapseEntry
+from tests.support.store_failures import StoreFailure
 from tests.support.waiting import until, within
 
 
@@ -74,10 +75,9 @@ async def test_a_connection_drop_is_ridden_out_with_back_off_and_a_raising_handl
     redis_url: str,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
-    backoffs: Backoffs,
 ):
     """Spec: LEASE-18, LEASE-20."""
-    serving_leases = lapse_entry.recording(proxied_client, backoffs)
+    serving_leases = lapse_entry.plain(proxied_client)
     renewer = new_leases(make_client(redis_url), lasts=LASTS, claim_for=CLAIM_FOR)
     attempts: list[str] = []
 
@@ -89,7 +89,7 @@ async def test_a_connection_drop_is_ridden_out_with_back_off_and_a_raising_handl
     task = asyncio.create_task(serving_leases.serve_lapses(failing_once, every=SERVING_EVERY))
     try:
         proxy.cut()
-        await backoffs.reached(2)
+        await proxy.attempts_reached(2)
         assert not task.done()
         proxy.restore()
         await renewer.renew("pod-a")
@@ -195,12 +195,14 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
     lapse_entry: LapseEntry,
-    backoffs: Backoffs,
+    proxy: TcpProxy,
     key_prefix: str,
     log_lines: LogLines,
 ):
     """Spec: LOG-11, LOG-26, LEASE-20."""
-    leases = lapse_entry.recording(make_client(await url_denying(denied_from_start)), backoffs)
+    client = make_client(await url_denying(denied_from_start))
+    refusal = StoreFailure(FailureReason.REFUSED, client, proxy, observer, key_prefix)
+    leases = lapse_entry.plain(client)
     await new_leases(make_client(redis_url), lasts=LASTS, claim_for=CLAIM_FOR).renew("pod-a")
     running = Handled(hold=True)
 
@@ -212,7 +214,7 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
             )
             running.release()
         (failure, *_) = await log_lines.await_of("lapse_round.ended", _LOGGER)
-        await backoffs.reached(1)
+        await refusal.until_failed(2)
         assert not task.done()
 
     assert (failure["level"], failure["outcome"], failure["reason"]) == (

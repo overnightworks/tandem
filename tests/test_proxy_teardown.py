@@ -93,7 +93,9 @@ async def test_each_refused_attempt_is_stamped_on_the_loop_clock_and_a_cut_clear
     first, second = proxy.refused_at
     assert before <= first <= second <= after
     assert proxy.attempts == 2
+    assert proxy.refusal_gaps == (second - first,)
 
     proxy.cut()
 
     assert proxy.refused_at == ()
+    assert proxy.refusal_gaps == ()

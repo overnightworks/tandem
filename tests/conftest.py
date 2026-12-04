@@ -18,9 +18,7 @@ from redis.exceptions import ConnectionError, TimeoutError
 from tandem import Client, Deadlines, Leases, Locks, Slots
 from tandem.errors import FailureReason
 from tandem.testing import settle_epoch
-from tests.support.attempts import Attempts
 from tests.support.backends import Backend
-from tests.support.backoffs import Backoffs
 from tests.support.deadlines import TwoPods
 from tests.support.locks import FAMILY
 from tests.support.logs import LogLines
@@ -262,18 +260,6 @@ async def backend(
 
 
 @pytest.fixture
-def backoffs() -> Backoffs:
-    """Records the back-offs a recording `Leases` or `Deadlines` is asked; each passes at once."""
-    return Backoffs(hold=False)
-
-
-@pytest.fixture
-def held_backoffs() -> Backoffs:
-    """Records the back-offs a recording `Leases` or `Deadlines` is asked; it stays in its first."""
-    return Backoffs(hold=True)
-
-
-@pytest.fixture
 async def refused_store(
     proxy: TcpProxy,
     url_denying: Callable[[str], Awaitable[str]],
@@ -300,40 +286,34 @@ async def proxied_refusal(
     return StoreFailure(FailureReason.REFUSED, client, proxy, observer, key_prefix)
 
 
+@pytest.fixture
+def proxied_outage(
+    proxy: TcpProxy, proxied_client: Redis, observer: Redis, key_prefix: str
+) -> StoreFailure:
+    """An outage of the store that a test begins and ends, seen through the proxied client."""
+    return StoreFailure(FailureReason.OUTAGE, proxied_client, proxy, observer, key_prefix)
+
+
 @pytest.fixture(params=list(FailureReason))
 def store_failure(
     request: pytest.FixtureRequest,
-    proxy: TcpProxy,
-    proxied_client: Redis,
-    observer: Redis,
-    key_prefix: str,
 ) -> StoreFailure:
     """The same scenario with an outage of the store and with a refusal of its commands."""
-    if request.param is FailureReason.OUTAGE:
-        return StoreFailure(request.param, proxied_client, proxy, observer, key_prefix)
-    return request.getfixturevalue("refused_store")
+    return request.getfixturevalue(
+        "proxied_outage" if request.param is FailureReason.OUTAGE else "refused_store"
+    )
 
 
 @pytest.fixture
-def attempts() -> Attempts:
-    """Records the results of the attempts of a gated call."""
-    return Attempts()
-
-
-@pytest.fixture
-def due_entry(
-    key_prefix: str, attempts: Attempts, new_deadlines: Callable[..., Deadlines]
-) -> DueEntry:
+def due_entry(key_prefix: str, new_deadlines: Callable[..., Deadlines]) -> DueEntry:
     """`serve_due` on the deadlines of one kind."""
-    return DueEntry(key_prefix, attempts, new_deadlines)
+    return DueEntry(key_prefix, new_deadlines)
 
 
 @pytest.fixture
-def lapse_entry(
-    key_prefix: str, attempts: Attempts, new_leases: Callable[..., Leases]
-) -> LapseEntry:
+def lapse_entry(key_prefix: str, new_leases: Callable[..., Leases]) -> LapseEntry:
     """`serve_lapses` on the leases of one family."""
-    return LapseEntry(key_prefix, attempts, new_leases)
+    return LapseEntry(key_prefix, new_leases)
 
 
 @pytest.fixture

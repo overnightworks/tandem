@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from typing import NoReturn
 
 import pytest
 from logline import Outcome, StepTimer
@@ -9,8 +10,6 @@ from redis.asyncio import Redis
 
 from tandem import StoreError
 from tandem.errors import BACKOFF_FIRST_SECONDS
-from tests.support.attempts import Attempts
-from tests.support.backoffs import Backoffs
 from tests.support.deadlines import (
     SERVING_EVERY,
     ended,
@@ -24,9 +23,10 @@ from tests.support.serving import (
     LONG_CLAIM_FOR,
     NAME,
     ServingEntry,
+    extension_interval,
 )
 from tests.support.store_failures import StoreFailure
-from tests.support.waiting import elapsed
+from tests.support.waiting import elapsed, within
 
 _HOST_LOGGER = "host.handler"
 
@@ -98,17 +98,16 @@ async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_th
     refused_store: StoreFailure,
     redis_url: str,
     make_client: Callable[..., Redis],
-    backoffs: Backoffs,
     log_lines: LogLines,
 ):
     """Spec: DEADLINE-25, LEASE-20, LOG-29, LOG-11, LOG-26."""
-    structure = entry.recording(refused_store.client, backoffs)
+    structure = entry.plain(refused_store.client)
     await refused_store.begin()
     await entry.make_due(make_client(redis_url))
     handler = entry.handler()
 
     async with entry.serving(structure, handler) as task:
-        await backoffs.reached(3)
+        await refused_store.until_failed(3)
         assert not task.done()
         await refused_store.end()
         failure, recovery = await log_lines.await_of(entry.round_event, entry.logger, count=2)
@@ -121,7 +120,7 @@ async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_th
         "refused",
     )
     assert (recovery["level"], recovery["outcome"]) == ("info", Outcome.OK)
-    assert recovery["failed_run_count"] == len(backoffs.delays)
+    await refused_store.assert_counted_by(recovery["failed_run_count"])
     rounds = log_lines.of(entry.round_event, entry.logger)
     assert [line for line in rounds if line["level"] == "warning"] == [failure]
     assert [line for line in rounds if "failed_run_count" in line] == [recovery]
@@ -130,16 +129,16 @@ async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_th
 async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_its_failed_rounds(
     entry: ServingEntry,
     proxy: TcpProxy,
-    proxied_client: Redis,
-    backoffs: Backoffs,
+    proxied_outage: StoreFailure,
     log_lines: LogLines,
 ):
     """Spec: DEADLINE-25, LOG-29, LOG-11, LOG-26."""
-    proxy.cut()
+    await proxied_outage.begin()
 
-    async with entry.serving(entry.recording(proxied_client, backoffs), entry.handler()):
-        await backoffs.reached(3)
-        proxy.restore()
+    async with entry.serving(entry.plain(proxied_outage.client), entry.handler()):
+        await proxied_outage.until_failed(3)
+        gaps = proxy.refusal_gaps
+        await proxied_outage.end()
         failure, recovery = await log_lines.await_of(entry.round_event, entry.logger, count=2)
 
     assert (failure["level"], failure["outcome"], failure["reason"]) == (
@@ -150,9 +149,10 @@ async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_i
     assert (failure[entry.count_field], failure["failed_count"]) == (0, 0)
     assert "failed_run_count" not in failure
     assert (recovery["level"], recovery["outcome"]) == ("info", Outcome.OK)
-    assert recovery["failed_run_count"] == len(backoffs.delays)
-    assert backoffs.delays[0] == BACKOFF_FIRST_SECONDS
-    assert backoffs.delays[1] > backoffs.delays[0]
+    await proxied_outage.assert_counted_by(recovery["failed_run_count"])
+    # A loop is slower than a schedule under load, never faster: only lower bounds hold.
+    assert gaps[0] >= 0.9 * BACKOFF_FIRST_SECONDS
+    assert gaps[1] >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
     assert len(log_lines.of(entry.round_event, entry.logger)) == 2
 
 
@@ -160,14 +160,13 @@ async def test_a_cancelled_back_off_writes_no_line_beyond_the_failed_round_befor
     entry: ServingEntry,
     proxy: TcpProxy,
     proxied_client: Redis,
-    held_backoffs: Backoffs,
     log_lines: LogLines,
 ):
     """Spec: LOG-29, LOG-11, LOG-26."""
     proxy.cut()
 
-    async with entry.serving(entry.recording(proxied_client, held_backoffs), entry.handler()):
-        await held_backoffs.reached(1)
+    async with entry.serving(entry.plain(proxied_client), entry.handler()):
+        await log_lines.await_of(entry.round_event, entry.logger)
 
     assert [line["outcome"] for line in log_lines.of(entry.round_event, entry.logger)] == [
         Outcome.FAILED
@@ -340,27 +339,45 @@ async def test_a_round_claiming_nothing_writes_no_line_and_one_that_did_writes_i
     assert not [line for line in rounds if "failed_run_count" in line]
 
 
+async def _extension_finds_the_claim_gone(
+    entry: ServingEntry, proxy: TcpProxy, observer: Redis
+) -> None:
+    """Delete the claim while an extension request is held at the proxy, so that the extension
+    runs after the deletion, then watch for 1.5 extension intervals that no further request is
+    sent: a lost claim stops being extended. A first extension runs unheld beforehand, so that
+    the held one finds its script loaded and sends nothing but itself."""
+    interval = extension_interval(LONG_CLAIM_FOR)
+    await elapsed(1.5 * interval)
+    proxy.stall()
+    await proxy.requests_stalled()
+    await observer.delete(entry.claim_key)
+    proxy.restore()
+    proxy.stall()
+    request_sent = proxy.requests_stalled()
+    with pytest.raises(TimeoutError):
+        await within(request_sent, 1.5 * interval)
+    proxy.restore()
+
+
 @pytest.mark.parametrize("claim_lost", [False, True], ids=["claim kept", "claim lost"])
 async def test_a_cancelled_handling_and_round_are_written_as_cancelled_without_claim_kept(
     entry: ServingEntry,
     claim_lost: bool,
+    proxy: TcpProxy,
+    proxied_client: Redis,
     redis_url: str,
     make_client: Callable[..., Redis],
     observer: Redis,
-    attempts: Attempts,
     log_lines: LogLines,
 ):
     """Spec: LOG-28, LOG-29, LOG-22, LOG-10, LOG-11, LOG-18."""
     await entry.make_due(make_client(redis_url))
     held = entry.handler(hold=True)
 
-    async with entry.serving(
-        entry.observed(make_client(redis_url), claim_for=LONG_CLAIM_FOR), held
-    ) as task:
+    async with entry.serving(entry.plain(proxied_client, claim_for=LONG_CLAIM_FOR), held) as task:
         await held.received()
         if claim_lost:
-            await observer.delete(entry.claim_key)
-            await attempts.until_unsuccessful()
+            await _extension_finds_the_claim_gone(entry, proxy, observer)
         task.cancel()
         (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
         (round_line,) = await log_lines.await_of(entry.round_event, entry.logger)
@@ -384,20 +401,19 @@ async def test_a_failed_extension_marks_the_claim_not_kept_only_once_it_may_have
     store_failure: StoreFailure,
     redis_url: str,
     make_client: Callable[..., Redis],
-    attempts: Attempts,
     log_lines: LogLines,
 ):
     """Spec: LOG-28, DEADLINE-22, LOG-10, LEASE-17."""
     await entry.make_due(make_client(redis_url))
     held = entry.handler(hold=True)
 
-    async with entry.serving(entry.observed(store_failure.client, claim_for=LONG_CLAIM_FOR), held):
+    async with entry.serving(entry.plain(store_failure.client, claim_for=LONG_CLAIM_FOR), held):
         await held.received()
         await store_failure.begin()
-        await attempts.until_unsuccessful()
+        await store_failure.until_failed(1)
         if handled_after_the_claim_may_have_run_out:
             await elapsed(LONG_CLAIM_FOR.total_seconds())
-            assert attempts.unsuccessful_count == 1
+            assert await store_failure.failures() == 1
         held.release()
         (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
 
@@ -410,10 +426,11 @@ async def test_a_failed_extension_marks_the_claim_not_kept_only_once_it_may_have
 async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it_returns_or_raises(
     entry: ServingEntry,
     raised: type[Exception] | None,
+    proxy: TcpProxy,
+    proxied_client: Redis,
     redis_url: str,
     make_client: Callable[..., Redis],
     observer: Redis,
-    attempts: Attempts,
     log_lines: LogLines,
 ):
     """Spec: LOG-28, LOG-22, LOG-10."""
@@ -425,14 +442,9 @@ async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it
         if raised is not None:
             raise raised("the handler fails")
 
-    async with entry.serving(
-        entry.observed(make_client(redis_url), claim_for=LONG_CLAIM_FOR), handle
-    ):
+    async with entry.serving(entry.plain(proxied_client, claim_for=LONG_CLAIM_FOR), handle):
         (item,) = await held.received()
-        await observer.delete(entry.claim_key)
-        await attempts.until_unsuccessful()
-        await elapsed(LONG_CLAIM_FOR.total_seconds() / 2)  # 1.5 extension intervals
-        assert attempts.unsuccessful_count == 1
+        await _extension_finds_the_claim_gone(entry, proxy, observer)
         held.release()
         (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
 
@@ -450,20 +462,19 @@ async def test_a_handling_whose_claim_was_extended_to_its_end_carries_no_claim_k
     entry: ServingEntry,
     redis_url: str,
     make_client: Callable[..., Redis],
-    attempts: Attempts,
+    observer: Redis,
     log_lines: LogLines,
 ):
     """Spec: LOG-28, LOG-10."""
     await entry.make_due(make_client(redis_url))
     held = entry.handler(hold=True)
 
-    async with entry.serving(entry.observed(make_client(redis_url)), held):
+    async with entry.serving(entry.plain(make_client(redis_url)), held):
         await held.received()
-        await attempts.reached(2)
+        await entry.until_extended_twice(observer)
         held.release()
         (line,) = await log_lines.await_of(entry.handling_event, entry.logger)
 
-    assert attempts.results[:2] == [True, True]
     assert (line["level"], line["outcome"]) == ("info", Outcome.OK)
     assert "claim_kept" not in line
 
@@ -497,13 +508,12 @@ async def test_a_round_cancelled_before_it_claimed_writes_no_line(
     entry: ServingEntry,
     proxy: TcpProxy,
     proxied_client: Redis,
-    backoffs: Backoffs,
     log_lines: LogLines,
 ):
     """Spec: LOG-11, LOG-26."""
     proxy.hold()
 
-    async with entry.serving(entry.recording(proxied_client, backoffs), entry.handler()):
+    async with entry.serving(entry.plain(proxied_client), entry.handler()):
         await elapsed(3 * SERVING_EVERY.total_seconds())
 
     assert not log_lines.of_logger(entry.logger)
@@ -522,7 +532,6 @@ async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the
     proxied_client: Redis,
     redis_url: str,
     make_client: Callable[..., Redis],
-    backoffs: Backoffs,
     log_lines: LogLines,
 ):
     """Spec: LOG-11, LOG-26."""
@@ -531,18 +540,21 @@ async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the
     if earlier_failure:
         proxy.cut()
 
-    async with entry.serving(entry.recording(proxied_client, backoffs), running):
+    async with entry.serving(entry.plain(proxied_client), running):
         if earlier_failure:
-            await backoffs.reached(1)
+            await proxy.attempts_reached(1)
         await entry.make_due(client)
         if earlier_failure:
             await entry.until_claimable(entry.plain(client))
             proxy.restore()
         await running.received()
         proxy.cut()
-        recorded = len(backoffs.delays)
         running.release()
-        await backoffs.reached(recorded + 1)
+        if earlier_failure:
+            # Three refused attempts leave a whole failed round after the one that could write.
+            await proxy.attempts_reached(3)
+        else:
+            await log_lines.await_of(entry.round_event, entry.logger)
 
     failed = [
         line
@@ -559,9 +571,15 @@ async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the
     """Spec: DEADLINE-22, LEASE-17."""
     await entry.make_due(make_client(redis_url))
     held = entry.handler(hold=True)
+    client = make_client(redis_url)
 
-    async with entry.serving(entry.broken_extension(make_client(redis_url)), held) as task:
+    def fail_on_reply(response: object, **options: object) -> NoReturn:
+        raise RuntimeError("the extension has a bug")
+
+    async with entry.serving(entry.plain(client), held) as task:
         await held.received()
+        # The next script call is the extension's.
+        client.set_response_callback("EVALSHA", fail_on_reply)
         failure = await ended(task)
 
     assert isinstance(failure, RuntimeError)
