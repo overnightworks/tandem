@@ -19,3 +19,38 @@ async def test_stop_ends_a_connection_still_held_by_the_proxy():
         await within(proxy.stop(), bound=2)
     finally:
         held_writer.close()
+
+
+async def _answered_ping(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    writer.write(b"PING\r\n")
+    assert await within(reader.readline()) == b"+PONG\r\n"
+
+
+async def test_a_stalled_request_waits_at_the_proxy_until_restore_delivers_it(proxy: TcpProxy):
+    reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+    try:
+        await _answered_ping(reader, writer)
+        proxy.stall()
+
+        writer.write(b"PING\r\n")
+        await proxy.requests_stalled()
+        proxy.restore()
+
+        assert await within(reader.readline()) == b"+PONG\r\n"
+    finally:
+        writer.close()
+
+
+async def test_stop_ends_a_connection_whose_request_is_stalled(proxy: TcpProxy):
+    reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+    try:
+        await _answered_ping(reader, writer)
+        proxy.stall()
+        writer.write(b"PING\r\n")
+        await proxy.requests_stalled()
+
+        await within(proxy.stop(), bound=2)
+
+        assert await within(reader.read()) == b""
+    finally:
+        writer.close()
