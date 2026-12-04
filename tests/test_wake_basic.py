@@ -271,6 +271,12 @@ async def test_channels_of_distinct_prefixes_on_one_redis_never_hear_each_other(
         ]
 
 
+async def _tap_message(tap, kind: str):
+    while (message := await tap.get_message(timeout=1)) is None or message["type"] != kind:
+        pass
+    return message
+
+
 async def test_a_wake_on_a_channel_of_another_version_segment_reaches_no_reader(
     redis_url: str, make_client: Callable[..., Redis], key_prefix: str
 ):
@@ -279,14 +285,10 @@ async def test_a_wake_on_a_channel_of_another_version_segment_reaches_no_reader(
     foreign_channel = f"{key_prefix}:foreign-version:wake"
     async with publisher.pubsub() as tap:
         await tap.subscribe(wake_channel(key_prefix))
-        message = None
         async with asyncio.timeout(BOUND_SECONDS):
-            while message is None:  # the first message is the subscription's confirmation
-                message = await tap.get_message(timeout=1)
-            message = None
+            await _tap_message(tap, "subscribe")
             await WakeChannel(publisher, key_prefix=key_prefix).publish("foreign")
-            while message is None:
-                message = await tap.get_message(timeout=1)
+            message = await _tap_message(tap, "message")
     async with Reader(WakeChannel(make_client(redis_url), key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
 

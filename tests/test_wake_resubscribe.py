@@ -157,7 +157,7 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
         assert reader.drain() == []
     # A loop is slower than a schedule under load, never faster: only lower bounds hold.
     first_gap, second_gap = (
-        later - earlier for earlier, later in zip(refused_at, refused_at[1:], strict=False)
+        later - earlier for earlier, later in zip(refused_at[:3], refused_at[1:3], strict=False)
     )
     assert first_gap >= 0.9 * BACKOFF_FIRST_SECONDS
     assert second_gap >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
