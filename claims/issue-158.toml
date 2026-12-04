@@ -1,0 +1,8 @@
+claim_id = "7732662857974421b43d4bdb4708e452"
+agent = "Claude aed976d6-e523-4301-b76d-af0436bd02d9"
+role = "builder"
+base = "4b77313c93453a887a95a2d1f513a912b9237f74"
+branch = "claude/issue-158-five-spec-ids-are-cited-by-their-tests-a"
+scope = ["quality/baseline.toml", "tests"]
+opened_commit = "b22565b6cf2e323252b4a684cc220d55d7c5d743"
+whole_reason = "The citations and the table they replace move together, or the baseline names IDs the tests already cite."
