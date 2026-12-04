@@ -6,8 +6,8 @@ from redis.asyncio import Redis
 
 from tandem import Deadlines, Leases
 from tandem.keys import deadline_keys, lapse_keys, lease_keys, wake_channel
+from tests.support.keys import keys_of
 from tests.support.leases import Handled, serving
-from tests.support.slots import keys_of
 
 LASTS = timedelta(milliseconds=200)
 

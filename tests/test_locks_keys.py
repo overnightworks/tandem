@@ -6,8 +6,8 @@ from redis.asyncio import Redis
 
 from tandem import Deadlines, Leases, Locks, Slots
 from tandem.keys import deadline_keys, lapse_keys, lease_keys, lock_keys, wake_channel
+from tests.support.keys import keys_of
 from tests.support.locks import expiry_of
-from tests.support.slots import keys_of
 from tests.support.strings import ANY_STRINGS
 
 
