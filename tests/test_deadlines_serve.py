@@ -7,7 +7,6 @@ from logline import Outcome, StepTimer
 from redis.asyncio import Redis
 
 from tandem import Deadlines, Due, StoreError
-from tests.support.backoffs import Backoffs
 from tests.support.deadlines import (
     Handler,
     assert_waits_for,
@@ -119,12 +118,11 @@ async def test_a_store_error_from_reconcile_counts_into_the_streak_and_is_ridden
     reason: str,
     redis_url: str,
     make_client: Callable[..., Redis],
-    due_entry: DueEntry,
-    backoffs: Backoffs,
+    new_deadlines: Callable[..., Deadlines],
     log_lines: LogLines,
 ):
     """Spec: DEADLINE-27, DEADLINE-25, LOG-29."""
-    deadlines = due_entry.recording(make_client(redis_url), backoffs)
+    deadlines = new_deadlines(make_client(redis_url), claim_for=CLAIM_FOR)
     attempts = 0
 
     async def reconcile() -> None:
@@ -183,20 +181,25 @@ async def test_reconcile_runs_in_every_round(
 async def test_a_due_key_is_not_claimed_in_a_round_whose_reconcile_failed(
     redis_url: str,
     make_client: Callable[..., Redis],
-    due_entry: DueEntry,
-    backoffs: Backoffs,
+    new_deadlines: Callable[..., Deadlines],
 ):
     """Spec: DEADLINE-27."""
     client = make_client(redis_url)
-    deadlines = due_entry.recording(client, backoffs)
+    deadlines = new_deadlines(client, claim_for=CLAIM_FOR)
     await deadlines.set("room-1", timedelta(0))
     handler = Handler[Due]()
+    reconciles = 0
 
     async def reconcile() -> None:
+        nonlocal reconciles
+        reconciles += 1
         raise StoreError("reconcile lost Redis", outage=True)
 
+    async def called_twice() -> bool:
+        return reconciles >= 2
+
     async with serving(deadlines, handler, reconcile=reconcile):
-        await backoffs.reached(2)
+        await until(called_twice)
         state = await state_of(client, deadlines, "room-1")
 
     assert handler.items == []

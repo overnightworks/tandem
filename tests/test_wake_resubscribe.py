@@ -146,7 +146,7 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
         await reader.next_resynced()
         proxy.cut()
         await proxy.attempts_reached(3)
-        refused_at = proxy.refused_at
+        gaps = proxy.refusal_gaps
         refused = proxy.attempts
         assert reader.running
         proxy.restore()
@@ -156,11 +156,8 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
         assert await reader.next_wake() == Wake("next")
         assert reader.drain() == []
     # A loop is slower than a schedule under load, never faster: only lower bounds hold.
-    first_gap, second_gap = (
-        later - earlier for earlier, later in zip(refused_at[:3], refused_at[1:3], strict=False)
-    )
-    assert first_gap >= 0.9 * BACKOFF_FIRST_SECONDS
-    assert second_gap >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
+    assert gaps[0] >= 0.9 * BACKOFF_FIRST_SECONDS
+    assert gaps[1] >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
     subscription = [
         line
         for line in log_lines.of_logger("tandem.wake")

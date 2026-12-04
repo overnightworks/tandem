@@ -6,7 +6,7 @@ import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from redis.asyncio import Redis
 
@@ -14,14 +14,6 @@ from tandem import Client, Deadlines, Due, Lapse, Leases
 from tandem.keys import deadline_keys, lapse_keys
 from tests.support import deadlines as deadline_support
 from tests.support import leases as lease_support
-from tests.support.attempts import (
-    Attempts,
-    BrokenExtensionDeadlines,
-    BrokenExtensionLeases,
-    ObservedDeadlines,
-    ObservedLeases,
-)
-from tests.support.backoffs import BackoffRecordingDeadlines, BackoffRecordingLeases, Backoffs
 from tests.support.deadlines import Handler, state_of, wait_redis_ms
 from tests.support.leases import until_gone
 from tests.support.waiting import until
@@ -34,6 +26,11 @@ FAMILY = "owner"
 NAME = "item-1"  # the key or holder a scenario makes due
 
 
+def extension_interval(claim_for: timedelta) -> float:
+    """The seconds between the extensions of a claim taken for `claim_for`: a third of it."""
+    return claim_for.total_seconds() / 3
+
+
 class ServingEntry[Structure, Item](ABC):
     """What a test of the shared serving loop needs of one entry point."""
 
@@ -44,29 +41,35 @@ class ServingEntry[Structure, Item](ABC):
     count_field: str
     scope: dict[str, str]  # the fields every round line carries
 
-    def __init__(self, key_prefix: str, attempts: Attempts) -> None:
+    def __init__(self, key_prefix: str) -> None:
         self._key_prefix = key_prefix
-        self._attempts = attempts
 
     @property
     @abstractmethod
     def claim_key(self) -> str:
         """The key that holds the claim of the item being served."""
 
+    @property
+    @abstractmethod
+    def claimed_key(self) -> str:
+        """The key of the ZSET that holds when each claim runs out."""
+
+    async def until_extended_twice(self, observer: Redis) -> None:
+        """Wait until the claim of the item being served, taken for `CLAIM_FOR`, runs out two
+        extension intervals later than it did when this began: two extensions worked."""
+        target = await self._claim_expiry_ms(observer) + 2000 * extension_interval(CLAIM_FOR)
+
+        async def moved() -> bool:
+            return await self._claim_expiry_ms(observer) >= target
+
+        await until(moved)
+
+    async def _claim_expiry_ms(self, observer: Redis) -> float:
+        ((_, expiry_ms),) = await observer.zrange(self.claimed_key, 0, -1, withscores=True)
+        return cast(float, expiry_ms)
+
     @abstractmethod
     def plain(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Structure: ...
-
-    @abstractmethod
-    def recording(self, client: Client, backoffs: Backoffs) -> Structure:
-        """The structure whose back-offs after a failed round go to `backoffs`."""
-
-    @abstractmethod
-    def observed(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Structure:
-        """The structure whose claim extensions' attempts go to the fixture's `attempts`."""
-
-    @abstractmethod
-    def broken_extension(self, client: Client) -> Structure:
-        """The structure whose claim extensions raise an error that is no `StoreError`."""
 
     @abstractmethod
     def serving(
@@ -108,41 +111,20 @@ class DueEntry(ServingEntry[Deadlines, Due]):
     count_field = "deadline_count"
     scope = {"deadline_kind": KIND}
 
-    def __init__(
-        self, key_prefix: str, attempts: Attempts, new_deadlines: Callable[..., Deadlines]
-    ) -> None:
-        super().__init__(key_prefix, attempts)
+    def __init__(self, key_prefix: str, new_deadlines: Callable[..., Deadlines]) -> None:
+        super().__init__(key_prefix)
         self._new_deadlines = new_deadlines
 
     @property
     def claim_key(self) -> str:
         return deadline_keys(self._key_prefix, KIND).claim
 
+    @property
+    def claimed_key(self) -> str:
+        return deadline_keys(self._key_prefix, KIND).claimed
+
     def plain(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Deadlines:
         return self._new_deadlines(client, kind=KIND, claim_for=claim_for)
-
-    def recording(self, client: Client, backoffs: Backoffs) -> Deadlines:
-        return BackoffRecordingDeadlines(
-            client,
-            key_prefix=self._key_prefix,
-            kind=KIND,
-            claim_for=CLAIM_FOR,
-            backoffs=backoffs,
-        )
-
-    def observed(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Deadlines:
-        return ObservedDeadlines(
-            client,
-            key_prefix=self._key_prefix,
-            kind=KIND,
-            claim_for=claim_for,
-            attempts=self._attempts,
-        )
-
-    def broken_extension(self, client: Client) -> Deadlines:
-        return BrokenExtensionDeadlines(
-            client, key_prefix=self._key_prefix, kind=KIND, claim_for=CLAIM_FOR
-        )
 
     def serving(
         self, structure: Deadlines, handle: Callable[[Due], Awaitable[None]]
@@ -182,43 +164,20 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
     count_field = "lapse_count"
     scope = {"lease_family": FAMILY}
 
-    def __init__(
-        self, key_prefix: str, attempts: Attempts, new_leases: Callable[..., Leases]
-    ) -> None:
-        super().__init__(key_prefix, attempts)
+    def __init__(self, key_prefix: str, new_leases: Callable[..., Leases]) -> None:
+        super().__init__(key_prefix)
         self._new_leases = new_leases
 
     @property
     def claim_key(self) -> str:
         return lapse_keys(self._key_prefix, FAMILY).claim
 
+    @property
+    def claimed_key(self) -> str:
+        return lapse_keys(self._key_prefix, FAMILY).claimed
+
     def plain(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Leases:
         return self._new_leases(client, family=FAMILY, lasts=LASTS, claim_for=claim_for)
-
-    def recording(self, client: Client, backoffs: Backoffs) -> Leases:
-        return BackoffRecordingLeases(
-            client,
-            key_prefix=self._key_prefix,
-            family=FAMILY,
-            lasts=LASTS,
-            claim_for=CLAIM_FOR,
-            backoffs=backoffs,
-        )
-
-    def observed(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Leases:
-        return ObservedLeases(
-            client,
-            key_prefix=self._key_prefix,
-            family=FAMILY,
-            lasts=LASTS,
-            claim_for=claim_for,
-            attempts=self._attempts,
-        )
-
-    def broken_extension(self, client: Client) -> Leases:
-        return BrokenExtensionLeases(
-            client, key_prefix=self._key_prefix, family=FAMILY, lasts=LASTS, claim_for=CLAIM_FOR
-        )
 
     def serving(
         self, structure: Leases, handle: Callable[[Lapse], Awaitable[None]]

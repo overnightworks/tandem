@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import itertools
 from collections.abc import Callable, Coroutine
 from enum import Enum, auto
 from typing import Any
@@ -96,6 +97,12 @@ class TcpProxy:
     def refused_at(self) -> tuple[float, ...]:
         """The loop-clock time of each connection attempt refused since the last cut, in order."""
         return tuple(self._refused_at)
+
+    @property
+    def refusal_gaps(self) -> tuple[float, ...]:
+        """The loop-clock seconds between consecutive connection attempts refused since the last
+        cut, in order."""
+        return tuple(later - earlier for earlier, later in itertools.pairwise(self._refused_at))
 
     async def requests_stalled(self) -> None:
         """Wait until a request waits at the stall."""
