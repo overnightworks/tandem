@@ -1,8 +1,0 @@
-claim_id = "653203d4f569404f94151f78f7cf92df"
-agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
-role = "builder"
-base = "0cd17a0da5e07915e480a558ec9c964f1e365c03"
-branch = "claude/issue-153-tests-serving-off-back-off-lapses-lapse"
-scope = ["quality/baseline.toml", "tests/conftest.py", "tests/support/attempts.py", "tests/support/backoffs.py", "tests/support/proxy.py", "tests/support/serving.py", "tests/test_deadlines_serve.py", "tests/test_deadlines_serve_shared.py", "tests/test_leases_serve.py", "tests/test_proxy_teardown.py", "tests/test_wake_resubscribe.py"]
-opened_commit = "abfb73f62a493b3dfca30304128b6e2bf5eaf62c"
-whole_reason = "The two recording and observing subclass families share one serving support and one set of fixtures, so deleting one of them first would leave the serving cells half on overrides and half at the store."
