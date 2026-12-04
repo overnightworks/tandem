@@ -1,8 +1,0 @@
-claim_id = "a7ba08d4682e442887bf8fb1ac140040"
-agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
-role = "builder"
-base = "373515e20291416f05ee564df3b625c33c1b3c4f"
-branch = "claude/issue-149-kept-and-held-are-observed-at-the-store"
-scope = ["tests/conftest.py", "tests/support/attempts.py", "tests/support/keeping.py", "tests/support/proxy.py", "tests/support/store_failures.py", "tests/test_deadlines_keep_shared.py", "tests/test_leases_kept.py", "tests/test_locks_held.py", "tests/test_proxy_teardown.py"]
-opened_commit = "69561a1a2b176b76d9319b9e4d816d1f6134b7ec"
-whole_reason = "The stall, the store-boundary count and the shared kept/held tests replace one family of seams together, and removing the seams one at a time would leave each module half gated and half at the store."
