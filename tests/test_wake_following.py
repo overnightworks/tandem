@@ -1,10 +1,9 @@
 """The contract of `following`, proven alike by `WakeChannel` on a real Redis and by the fake of
-`tandem.testing` (the `wake` fixture); the cells at the end need the real channel's internals.
+`tandem.testing` (the `wake` fixture); the cell at the end needs the real channel and a proxy.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import aclosing
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 import pytest
@@ -12,9 +11,10 @@ from logline import current_traceparent, unit_trace
 from redis.asyncio import Redis
 
 from tandem import StoreError, Wake, WakeChannel
-from tandem.wake import Resubscribed
+from tandem.keys import wake_channel
 from tests.support.logs import LogLines
-from tests.support.waiting import BOUND, until
+from tests.support.proxy import TcpProxy
+from tests.support.waiting import BOUND, until, within
 from tests.support.wake_backends import Channel, WakeBackend
 
 _TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -283,30 +283,38 @@ async def test_a_ready_within_that_is_no_positive_timedelta_is_refused_naming_th
     assert handlers.calls == []
 
 
-class _WakeBufferedWithTheFirstConfirmation(WakeChannel):
-    """A channel whose first confirmation is followed at once by a wake, as one read can bring."""
-
-    async def _received(self) -> AsyncGenerator[Wake | Resubscribed]:
-        buffered = True
-        async with aclosing(super()._received()) as events:
-            async for event in events:
-                yield event
-                if buffered:
-                    buffered = False
-                    yield Wake("orders/7")
-
-
 async def test_a_wake_buffered_with_the_first_confirmation_is_handled_after_the_entry_returned(
-    redis_url: str, make_client: Callable[..., Redis], key_prefix: str
+    proxy: TcpProxy,
+    make_client: Callable[..., Redis],
+    observer: Redis,
+    redis_url: str,
+    key_prefix: str,
 ):
     """Spec: WAKE-8, WAKE-13."""
     handlers = Handlers()
     handlers.raise_in_wake = RuntimeError("boom")
-    channel = _WakeBufferedWithTheFirstConfirmation(make_client(redis_url), key_prefix=key_prefix)
+    client = make_client(proxy.url)
+    await client.ping()  # the subscription takes this connection, whose handshake is done
+    channel = WakeChannel(client, key_prefix=key_prefix)
+    publisher = WakeChannel(make_client(redis_url), key_prefix=key_prefix)
 
-    async with handlers.following(channel):
-        assert handlers.calls == ["resync"]
-        assert handlers.failures == []
-        await until(_has_failed(handlers))
+    async def subscribed() -> bool:
+        return (await observer.pubsub_numsub(wake_channel(key_prefix)))[0][1] == 1
+
+    async def deliver_the_confirmation_with_the_wake() -> None:
+        await until(subscribed)
+        await publisher.publish("orders/7")
+        await proxy.replies_stalled()
+        proxy.restore()
+
+    proxy.stall(replies=True)
+    delivering = asyncio.create_task(deliver_the_confirmation_with_the_wake())
+    try:
+        async with handlers.following(channel):
+            assert handlers.calls == ["resync"]
+            assert handlers.failures == []
+            await until(_has_failed(handlers))
+    finally:
+        await within(delivering)
 
     assert handlers.calls == ["resync", "orders/7"]

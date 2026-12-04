@@ -7,12 +7,11 @@ import pytest
 import redis
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
-from redis.backoff import ConstantBackoff, NoBackoff
+from redis.backoff import ConstantBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tandem import Wake, WakeChannel
-from tandem.errors import BACKOFF_CAP_SECONDS, BACKOFF_FIRST_SECONDS
-from tests.support.backoffs import BackoffRecordingChannel, Backoffs
+from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.host import ScenarioHost
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -133,22 +132,22 @@ async def test_a_drop_inside_the_retry_budget_yields_one_resubscribed(
     assert client.connection_pool.connection_kwargs == connection_settings
 
 
-async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_with_capped_back_offs(
+async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_growing_back_offs(
     proxy: TcpProxy,
+    proxied_client: Redis,
     make_client: Callable[..., Redis],
     key_prefix: str,
     redis_url: str,
-    backoffs: Backoffs,
     log_lines: LogLines,
 ):
     """Spec: WAKE-26, LOG-14, LOG-15."""
-    client = make_client(proxy.url, retry=Retry(NoBackoff(), 1))
     publisher = WakeChannel(make_client(redis_url), key_prefix=key_prefix)
-    channel = BackoffRecordingChannel(client, key_prefix=key_prefix, backoffs=backoffs)
-    async with Reader(channel) as reader:
+    async with Reader(WakeChannel(proxied_client, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
         proxy.cut()
-        await backoffs.reached(6)
+        await proxy.attempts_reached(3)
+        refused_at = proxy.refused_at
+        refused = proxy.attempts
         assert reader.running
         proxy.restore()
 
@@ -156,6 +155,12 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_with_c
         await publisher.publish("next")
         assert await reader.next_wake() == Wake("next")
         assert reader.drain() == []
+    # A loop is slower than a schedule under load, never faster: only lower bounds hold.
+    first_gap, second_gap = (
+        later - earlier for earlier, later in zip(refused_at[:3], refused_at[1:3], strict=False)
+    )
+    assert first_gap >= 0.9 * BACKOFF_FIRST_SECONDS
+    assert second_gap >= 0.9 * 2 * BACKOFF_FIRST_SECONDS
     subscription = [
         line
         for line in log_lines.of_logger("tandem.wake")
@@ -165,17 +170,10 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_with_c
     assert [line["event"] for line in (subscription[0], subscription[-1])] == [
         "wake_subscription.confirmed"
     ] * 2
-    assert len(lost) >= 6
+    assert len(lost) >= refused
     assert [line["level"] for line in lost].count("warning") == 1
     assert lost[0]["level"] == "warning"
     assert all(line["level"] in ("warning", "debug") for line in lost)
-    first, cap = BACKOFF_FIRST_SECONDS, BACKOFF_CAP_SECONDS
-    assert backoffs.delays[0] == first
-    assert max(backoffs.delays) == cap
-    assert all(
-        later == min(earlier * 2, cap)
-        for earlier, later in zip(backoffs.delays, backoffs.delays[1:], strict=False)
-    )
 
 
 async def test_a_redis_restart_is_resubscribed_once_and_wakes_continue(

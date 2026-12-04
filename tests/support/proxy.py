@@ -16,6 +16,7 @@ class Mode(Enum):
     DROP_REPLIES = auto()  # forwards what the client sends, discards what the server answers
     HOLD = auto()  # accepts new connections and lets them proceed only on release
     STALL = auto()  # forwards nothing a client sends from now on until release
+    STALL_REPLIES = auto()  # forwards nothing the server answers from now on until release
 
 
 class TcpProxy:
@@ -26,8 +27,8 @@ class TcpProxy:
         self._writers: set[asyncio.StreamWriter] = set()
         self._clients: set[asyncio.StreamWriter] = set()
         self._silenced: set[asyncio.StreamWriter] = set()
-        self._attempts = 0
-        self._stalled_requests = 0
+        self._refused_at: list[float] = []
+        self._stalled: dict[Mode, int] = dict.fromkeys((Mode.STALL, Mode.STALL_REPLIES), 0)
         self._released = asyncio.Event()
         self._observed = asyncio.Condition()
         self.tasks: set[asyncio.Task[None]] = set()
@@ -56,7 +57,7 @@ class TcpProxy:
 
     def cut(self) -> None:
         """Refuse new connections and close the open ones."""
-        self._attempts = 0
+        self._refused_at = []
         self._mode = Mode.CUT
         self._drop_connections()
 
@@ -75,12 +76,12 @@ class TcpProxy:
         self._released = asyncio.Event()
         self._mode = Mode.HOLD
 
-    def stall(self) -> None:
-        """Hold every request a client sends from now on, on open connections too, until `restore`
-        delivers them."""
+    def stall(self, *, replies: bool = False) -> None:
+        """Hold every request a client sends, or with `replies` every reply the server sends, from
+        now on, on open connections too, until `restore` delivers them."""
         self._released = asyncio.Event()
-        self._stalled_requests = 0
-        self._mode = Mode.STALL
+        self._mode = Mode.STALL_REPLIES if replies else Mode.STALL
+        self._stalled[self._mode] = 0
 
     def restore(self) -> None:
         self._mode = Mode.FORWARD
@@ -89,19 +90,31 @@ class TcpProxy:
     @property
     def attempts(self) -> int:
         """How many connection attempts were refused since the last cut."""
-        return self._attempts
+        return len(self._refused_at)
+
+    @property
+    def refused_at(self) -> tuple[float, ...]:
+        """The loop-clock time of each connection attempt refused since the last cut, in order."""
+        return tuple(self._refused_at)
 
     async def requests_stalled(self) -> None:
         """Wait until a request waits at the stall."""
+        await self._stalled_at_least_one(Mode.STALL)
+
+    async def replies_stalled(self) -> None:
+        """Wait until a reply waits at the stall."""
+        await self._stalled_at_least_one(Mode.STALL_REPLIES)
+
+    async def _stalled_at_least_one(self, mode: Mode) -> None:
         async with asyncio.timeout(BOUND_SECONDS):
             async with self._observed:
-                await self._observed.wait_for(lambda: self._stalled_requests >= 1)
+                await self._observed.wait_for(lambda: self._stalled[mode] >= 1)
 
     async def attempts_reached(self, count: int) -> None:
         """Wait until `count` connection attempts were refused since the last cut."""
         async with asyncio.timeout(BOUND_SECONDS):
             async with self._observed:
-                await self._observed.wait_for(lambda: self._attempts >= count)
+                await self._observed.wait_for(lambda: self.attempts >= count)
 
     def _drop_connections(self) -> None:
         for writer in tuple(self._writers):
@@ -125,7 +138,7 @@ class TcpProxy:
         if self._mode is Mode.CUT:
             client_writer.close()
             async with self._observed:
-                self._attempts += 1
+                self._refused_at.append(asyncio.get_running_loop().time())
                 self._observed.notify_all()
             return
         if self._mode is Mode.HOLD:
@@ -139,7 +152,7 @@ class TcpProxy:
                     client_reader,
                     upstream_writer,
                     lambda: self._mode is not Mode.DROP_REQUESTS,
-                    stallable=True,
+                    stalled_in=Mode.STALL,
                 )
             ),
             self._spawn(
@@ -149,6 +162,7 @@ class TcpProxy:
                     lambda: (
                         self._mode is not Mode.DROP_REPLIES and client_writer not in self._silenced
                     ),
+                    stalled_in=Mode.STALL_REPLIES,
                 )
             ),
         ]
@@ -172,20 +186,19 @@ class TcpProxy:
         writer: asyncio.StreamWriter,
         forwarding: Callable[[], bool],
         *,
-        stallable: bool = False,
+        stalled_in: Mode,
     ) -> None:
         with contextlib.suppress(ConnectionError, asyncio.IncompleteReadError):
             while chunk := await reader.read(65536):
-                if stallable:
-                    await self._held_while_stalled()
+                await self._held_while_stalled(stalled_in)
                 if forwarding():
                     writer.write(chunk)
                     await writer.drain()
 
-    async def _held_while_stalled(self) -> None:
-        if self._mode is not Mode.STALL:
+    async def _held_while_stalled(self, direction: Mode) -> None:
+        if self._mode is not direction:
             return
         async with self._observed:
-            self._stalled_requests += 1
+            self._stalled[direction] += 1
             self._observed.notify_all()
         await self._released.wait()

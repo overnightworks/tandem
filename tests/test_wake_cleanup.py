@@ -6,7 +6,7 @@ from redis.asyncio import Redis
 
 from tandem import WakeChannel
 from tandem.keys import wake_channel
-from tests.support.backoffs import BackoffRecordingChannel, Backoffs
+from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
 from tests.support.waiting import BOUND, until, within
@@ -54,20 +54,19 @@ async def test_cancelling_while_reading_unsubscribes_and_closes_the_connection(
     await _nothing_is_left(observer, key_prefix, tasks_before, proxy)
 
 
-async def test_cancelling_during_a_back_off_leaves_no_connection_and_no_task(
+async def test_cancelling_after_the_subscription_was_lost_leaves_no_connection_and_no_task(
     proxy: TcpProxy,
     proxied_client: Redis,
     observer: Redis,
     key_prefix: str,
-    held_backoffs: Backoffs,
+    log_lines: LogLines,
 ):
     """Spec: WAKE-17."""
     tasks_before = asyncio.all_tasks()
-    channel = BackoffRecordingChannel(proxied_client, key_prefix=key_prefix, backoffs=held_backoffs)
-    async with Reader(channel) as reader:
+    async with Reader(WakeChannel(proxied_client, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
         proxy.cut()
-        await held_backoffs.reached(1)
+        await log_lines.await_of("wake_subscription.lost", "tandem.wake")
     assert not reader.running
     await _nothing_is_left(observer, key_prefix, tasks_before, proxy)
 

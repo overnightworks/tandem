@@ -30,3 +30,11 @@ async def elapsed(seconds: float) -> None:
         return loop.time() >= over_at
 
     await until(over)
+
+
+def block_loop_for(seconds: float) -> None:
+    """Hold the loop, for a handler that cannot await, until `seconds` have passed on its clock."""
+    loop = asyncio.get_running_loop()
+    over_at = loop.time() + seconds
+    while loop.time() < over_at:
+        pass
