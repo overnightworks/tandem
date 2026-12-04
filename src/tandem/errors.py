@@ -50,3 +50,23 @@ def store_error(operation: str, error: RedisError) -> StoreError:
 def next_backoff(seconds: float) -> float:
     """The wait after `seconds`: doubled, up to the cap."""
     return min(seconds * 2, BACKOFF_CAP_SECONDS)
+
+
+class Backoff:
+    """The back-off schedule of one loop: delays double from the first up to the cap."""
+
+    def __init__(self) -> None:
+        self._delay = BACKOFF_FIRST_SECONDS
+        self._advanced = False
+
+    def next_delay(self) -> float:
+        """The seconds to wait now; the delay after it is doubled, up to the cap."""
+        if self._advanced:
+            self._delay = next_backoff(self._delay)
+        self._advanced = True
+        return self._delay
+
+    def reset(self) -> None:
+        """Start again at the first delay."""
+        self._delay = BACKOFF_FIRST_SECONDS
+        self._advanced = False
