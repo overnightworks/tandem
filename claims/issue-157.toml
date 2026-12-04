@@ -1,8 +1,0 @@
-claim_id = "3bddea8b9af445d18a2a7d4ebab41032"
-agent = "Claude aed976d6-e523-4301-b76d-af0436bd02d9"
-role = "builder"
-base = "5a50c83f28e50302469d3ae8946a5ae5c22d4329"
-branch = "claude/issue-157-tandem-pins-quality-v0-32-0-and-writes-t"
-scope = [".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml", "docs", "quality/baseline.toml"]
-opened_commit = "464a3cd5e0ef068fcdf730b1d0f122a1e3f1f2d6"
-whole_reason = "The pin and the authority line it turns red move together, or quality check stays red."
