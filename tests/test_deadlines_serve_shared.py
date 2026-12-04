@@ -26,7 +26,7 @@ from tests.support.serving import (
     extension_interval,
 )
 from tests.support.store_failures import StoreFailure
-from tests.support.waiting import elapsed
+from tests.support.waiting import elapsed, within
 
 _HOST_LOGGER = "host.handler"
 
@@ -343,13 +343,19 @@ async def _extension_finds_the_claim_gone(
     entry: ServingEntry, proxy: TcpProxy, observer: Redis
 ) -> None:
     """Delete the claim while an extension request is held at the proxy, so that the extension
-    runs after the deletion, then let the loop clock run an extension interval: a reply of False
-    leaves no trace at the store, so the loop's having seen it is only waited for."""
+    runs after the deletion, then watch for 1.5 extension intervals that no further request is
+    sent: a lost claim stops being extended. A first extension runs unheld beforehand, so that
+    the held one finds its script loaded and sends nothing but itself."""
+    interval = extension_interval(LONG_CLAIM_FOR)
+    await elapsed(1.5 * interval)
     proxy.stall()
     await proxy.requests_stalled()
     await observer.delete(entry.claim_key)
     proxy.restore()
-    await elapsed(extension_interval(LONG_CLAIM_FOR))
+    proxy.stall()
+    with pytest.raises(TimeoutError):
+        await within(proxy.requests_stalled(), 1.5 * interval)
+    proxy.restore()
 
 
 @pytest.mark.parametrize("claim_lost", [False, True], ids=["claim kept", "claim lost"])
