@@ -60,6 +60,7 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
 
     for kind, deadlines in by_kind.items():
         await deadlines.set(f"{kind}-room", timedelta(0))
+        await deadlines.set(f"{kind}-later", timedelta(hours=1))
     await channel.publish("orders/7")
     claimed = {kind: await claim_when_due(deadlines) for kind, deadlines in by_kind.items()}
 
@@ -68,13 +69,13 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
     }
     found = {key async for key in observer.scan_iter(match=f"{key_prefix}:*")}
     assert found == {
-        name for deadlines in by_kind.values() for name in _structures_of_a_claimed_key(deadlines)
+        name for deadlines in by_kind.values() for name in _structures_of_a_kind(deadlines)
     }
-    assert len(found) == 2 * len(kinds)
+    assert len(found) == 3 * len(kinds)
 
 
-def _structures_of_a_claimed_key(deadlines: Deadlines) -> list[str]:
-    return [deadlines.keys.claimed, deadlines.keys.claim]
+def _structures_of_a_kind(deadlines: Deadlines) -> list[str]:
+    return [deadlines.keys.due, deadlines.keys.claimed, deadlines.keys.claim]
 
 
 @pytest.mark.parametrize("key", ANY_STRINGS)
