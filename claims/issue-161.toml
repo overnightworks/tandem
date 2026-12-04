@@ -1,7 +1,0 @@
-claim_id = "f3050de351e149e6ac299dba67499382"
-agent = "Claude aed976d6-e523-4301-b76d-af0436bd02d9"
-role = "builder"
-base = "448e875786de57e5d836cd00eae3669b5b7eac4e"
-branch = "claude/issue-161-tandem-pins-quality-v0-33-0"
-scope = [".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml"]
-opened_commit = "a8dda74e3248b3cdfe343c430a8201739f893895"
