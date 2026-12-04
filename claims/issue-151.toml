@@ -1,0 +1,8 @@
+claim_id = "9c29ec114ffb47d1b0194c4ad9667c96"
+agent = "Claude 93cc9fd7-97f7-4ee1-b6d3-fc36c11bfabf"
+role = "builder"
+base = "82e0d02b0c90a04027218e69e390e94dbc81790a"
+branch = "claude/issue-151-tests-the-wake-off-next-event-received-r"
+scope = ["AGENTS.md", "tests/conftest.py", "tests/support/backoffs.py", "tests/support/proxy.py", "tests/support/waiting.py", "tests/test_errors_backoff.py", "tests/test_proxy_teardown.py", "tests/test_wake_basic.py", "tests/test_wake_cleanup.py", "tests/test_wake_following.py", "tests/test_wake_order.py", "tests/test_wake_resubscribe.py"]
+opened_commit = "6a65deca464f572f0f03e8afa2cda0845ed4151b"
+whole_reason = "The reply stall, the stamped attempts, the synchronous wait and the plain WakeChannel cells replace one family of seams together, and removing them one at a time would leave the wake tests half on overrides and half at the proxy."
