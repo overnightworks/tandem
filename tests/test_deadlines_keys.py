@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -34,15 +35,26 @@ def test_a_kind_or_prefix_that_is_no_segment_fails_at_construction_naming_the_ar
         Deadlines(client, claim_for=claim_for, **arguments)
 
 
-@pytest.mark.parametrize("claim_for", [timedelta(0), timedelta(seconds=-1), 5])
+@pytest.mark.parametrize("claim_for", [timedelta(0), timedelta(seconds=-1)])
 def test_a_claim_that_is_no_positive_timedelta_fails_at_construction_naming_the_argument(
-    backend: Backend, claim_for: timedelta | int
+    backend: Backend, claim_for: timedelta
 ):
     """Spec: DEADLINE-1."""
     client = backend.new_client()
 
     with pytest.raises(ValueError, match="claim_for"):
-        Deadlines(client, key_prefix="skat", kind="work", claim_for=claim_for)  # pyright: ignore[reportArgumentType] - the case passes the wrong type on purpose
+        Deadlines(client, key_prefix="skat", kind="work", claim_for=claim_for)
+
+
+@pytest.mark.parametrize("configured", [pytest.param("5", id="claim-for-read-as-a-number")])
+def test_a_claim_read_from_configuration_that_is_no_timedelta_fails_at_construction(
+    backend: Backend, configured: str
+):
+    """Spec: DEADLINE-1."""
+    client = backend.new_client()
+
+    with pytest.raises(ValueError, match="claim_for"):
+        Deadlines(client, key_prefix="skat", kind="work", claim_for=json.loads(configured))
 
 
 async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_channel_without_a_clash(

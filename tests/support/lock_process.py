@@ -1,4 +1,3 @@
-# ruff: noqa: T201 - this process reports to its parent test on stdout
 """A pod as a process: `URL PREFIX NAME LASTS_MS` acquires the lock on NAME and never lets go."""
 
 import asyncio
@@ -8,6 +7,7 @@ from datetime import timedelta
 from redis.asyncio import Redis
 
 from tandem import Locks
+from tests.support.child_process import report
 from tests.support.locks import FAMILY
 
 
@@ -17,7 +17,7 @@ async def main(url: str, key_prefix: str, name: str, lasts_milliseconds: str) ->
     locks = Locks(client, key_prefix=key_prefix, family=FAMILY, lasts=lasts)
     try:
         generation = await locks.acquire(name)
-        print("ACQUIRED" if generation is not None else "REFUSED", flush=True)
+        report("ACQUIRED" if generation is not None else "REFUSED")
         await asyncio.Event().wait()
     finally:
         await client.aclose()

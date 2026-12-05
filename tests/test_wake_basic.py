@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -168,6 +169,16 @@ def test_construction_refuses_a_prefix_that_is_not_one_segment(backend: Backend,
         WakeChannel(client, key_prefix=key_prefix)
     with pytest.raises(ValueError, match="prefix_of_the_host"):
         checked_segment(key_prefix, argument="prefix_of_the_host")
+
+
+def test_construction_refuses_a_prefix_read_from_configuration_as_a_number(backend: Backend):
+    """Spec: WAKE-1, WAKE-2."""
+    configured = "5"
+    client = backend.new_client()
+    with pytest.raises(ValueError, match="key_prefix"):
+        WakeChannel(client, key_prefix=json.loads(configured))
+    with pytest.raises(ValueError, match="prefix_of_the_host"):
+        checked_segment(json.loads(configured), argument="prefix_of_the_host")
 
 
 @pytest.mark.parametrize("value", ["skat", "skat-agents", "0a"])

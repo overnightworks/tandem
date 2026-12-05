@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import sys
 from collections.abc import Callable
 
 import pytest
@@ -11,6 +10,7 @@ from redis.backoff import ConstantBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tandem import Wake, WakeChannel
+from tests.support.child_process import read_line, start, stop
 from tests.support.host import ScenarioHost
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -217,32 +217,21 @@ async def test_two_reader_processes_both_get_the_wake_of_a_third(redis_url: str,
     """Spec: WAKE-20."""
     started: list[asyncio.subprocess.Process] = []
 
-    async def start(command: str, *address: str) -> asyncio.subprocess.Process:
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "tests.support.wake_process",
-            command,
-            redis_url,
-            key_prefix,
-            *address,
-            stdout=asyncio.subprocess.PIPE,
+    async def launch(command: str, *address: str) -> asyncio.subprocess.Process:
+        process = await start(
+            "tests.support.wake_process", command, redis_url, key_prefix, *address
         )
         started.append(process)
         return process
 
     try:
-        readers = [await start("read") for _ in range(2)]
+        readers = [await launch("read") for _ in range(2)]
         for process in readers:
-            assert process.stdout is not None
-            assert (await within(process.stdout.readline())).strip() == b"RESYNCED"
-        writer = await start("write", "shared")
+            assert await read_line(process) == "RESYNCED"
+        writer = await launch("write", "shared")
         await within(writer.wait())
         for process in readers:
-            assert process.stdout is not None
-            assert (await within(process.stdout.readline())).strip() == b"WAKE shared"
+            assert await read_line(process) == "WAKE shared"
     finally:
         for process in started:
-            if process.returncode is None:
-                process.kill()
-            await process.wait()
+            await stop(process)
