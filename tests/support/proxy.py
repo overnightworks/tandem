@@ -121,7 +121,9 @@ class TcpProxy:
     async def requests_passed(self, count: int) -> None:
         """Hold each of the next `count` requests at the stall and let it through before holding
         the next. A sender that awaits every reply before its next request has by then received
-        the replies of all the requests before the last one."""
+        the replies of all the requests before the last one. A script call is one request only
+        once the server has loaded its script: a cold server makes it three (EVALSHA, SCRIPT
+        LOAD, EVALSHA)."""
         for _ in range(count):
             self.stall()
             await self.requests_stalled()

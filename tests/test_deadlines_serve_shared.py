@@ -644,11 +644,19 @@ async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not
     async with entry.serving(structure, held):
         (first,) = await held.received()
         (waiting,) = set(await observer.hkeys(entry.claim_key)) - {entry.due_of(first).key}
+        # A cold server loads the extension script in the first of these: it takes three requests.
+        # The next request is held while the claim is removed, so that no extension of the waiting
+        # claim is in flight past the removal.
+        await proxy.requests_passed(3)
+        proxy.stall()
+        await proxy.requests_stalled()
         # What a `cancel` of the waiting key leaves: no token and no expiry for the claim to find.
         await observer.hdel(entry.claim_key, waiting)
         await observer.zrem(entry.claimed_key, waiting)
-        # Two extensions follow in the tick that finds the waiting claim gone, and the next tick's
-        # request waits for the last of their replies: the third request proves it was processed.
+        proxy.restore()
+        # The script is loaded, so each extension is one request, and the next tick's request
+        # waits for the last reply of the tick before: the third request proves that the
+        # extension of the waiting claim was processed.
         await proxy.requests_passed(3)
         held.release()
         (round_line,) = await log_lines.await_of(entry.round_event, entry.logger)
