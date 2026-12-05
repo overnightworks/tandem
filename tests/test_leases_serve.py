@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
 from tandem.keys import lapse_keys, lease_keys
+from tandem.leases import _SWEEP_BATCH
 from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
@@ -232,7 +233,7 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
         await warm_up.received()
         await lapse_entry.settle(client, sweeping)
     await log_lines.await_of(lapse_entry.round_event, _LOGGER)
-    holders = [f"pod-{number}" for number in range(250)]
+    holders = [f"pod-{number}" for number in range(2 * _SWEEP_BATCH + 50)]
     for holder in holders:
         await renewer.renew(holder)
     await until_gone(renewer, holders[-1])
@@ -247,6 +248,6 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
         await handled.received(len(holders))
         _, mass_round = await log_lines.await_of(lapse_entry.round_event, _LOGGER, count=2)
 
-    assert 0 < unswept < len(holders)
+    assert 0 < len(holders) - unswept <= _SWEEP_BATCH
     assert mass_round[lapse_entry.count_field] == len(holders)
     assert {lapse.holder for lapse in handled.items} == set(holders)
