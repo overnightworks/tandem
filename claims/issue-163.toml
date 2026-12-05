@@ -1,8 +1,0 @@
-claim_id = "97f502cb53d14873be5077c680b99c50"
-agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
-role = "builder"
-base = "41e5e324a9d501cca799cc4523780d1faeba023d"
-branch = "claude/issue-163-tandem-removes-its-suppression-comments"
-scope = [".github/workflows/ci.yml", "pyproject.toml", "quality/baseline.toml", "scripts/run_static_checks.sh", "tests", "uv.lock"]
-opened_commit = "0713d5fc57ad29c20252d8b9400ec6c190135a32"
-whole_reason = "One marker cleanup across the tests, their process support and CI installation, all without a production change; each part is a few lines and they share one count."
