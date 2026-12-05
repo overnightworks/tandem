@@ -217,6 +217,7 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
     new_leases: Callable[..., Leases],
     observer: Redis,
     key_prefix: str,
+    log_lines: LogLines,
 ):
     """Spec: LEASE-16, LEASE-24."""
     client = make_client(redis_url)
@@ -230,6 +231,7 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
     async with serving(sweeping, warm_up):
         await warm_up.received()
         await lapse_entry.settle(client, sweeping)
+    await log_lines.await_of(lapse_entry.round_event, _LOGGER)
     holders = [f"pod-{number}" for number in range(250)]
     for holder in holders:
         await renewer.renew(holder)
@@ -243,6 +245,8 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
         unswept = await observer.zcard(lease_keys(key_prefix, FAMILY).expiry)
         proxy.restore()
         await handled.received(len(holders))
+        _, mass_round = await log_lines.await_of(lapse_entry.round_event, _LOGGER, count=2)
 
     assert 0 < unswept < len(holders)
+    assert mass_round[lapse_entry.count_field] == len(holders)
     assert {lapse.holder for lapse in handled.items} == set(holders)
