@@ -28,7 +28,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 # Every script runs this first. ARGV[1] is `lasts` in ms. KEYS: epoch, expiry, generation, then the
 # lapse queue's due, claimed and claim. A script that reads one holder reads it through
-# `tandem.lease_state`, as a host's fence does, whose own `TIME` comes after `now_ms`, so a live
+# `tandem.lease_state`, as a host's fence does; every read of the run is one instant, so a live
 # lease has an expiry after `now_ms`. Only the range reads of every holder compare `now_ms`.
 _PRELUDE = """
 local keys = {epoch = KEYS[1], expiry = KEYS[2], generation = KEYS[3]}

@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 
 import pytest
+from fakeredis import FakeAsyncRedis
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
@@ -145,6 +146,34 @@ async def test_now_ms_is_the_redis_clock_in_milliseconds(
 
     assert isinstance(reported, int)
     assert before <= reported <= await redis_ms(client)
+
+
+# Reads raw TIME until it passes the first `now_ms`, at most `ARGV[1]` times; returns whether it
+# did, the first `now_ms` and the second.
+_NOW_MS_ACROSS_A_TICK = """
+local first_ms = tandem.now_ms()
+local ticked = 0
+for _ = 1, tonumber(ARGV[1]) do
+  local time = redis.call('TIME')
+  if tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000) > first_ms then
+    ticked = 1
+    break
+  end
+end
+return {ticked, first_ms, tandem.now_ms()}
+"""
+
+
+async def test_now_ms_is_one_instant_in_a_run_on_a_server_whose_time_ticks_within_a_script():
+    """Spec: LUA-1. Runs on fakeredis, whose TIME ticks within a script; Redis 7.2 and later
+    freeze it, so there the assertion holds without a tick."""
+    async with FakeAsyncRedis() as client:
+        reply = await Script(client, _NOW_MS_ACROSS_A_TICK).run([], [200_000])
+
+    assert isinstance(reply, list)
+    ticked, first_ms, second_ms = reply
+    assert ticked == 1, "the clock never moved, so the test proves nothing"
+    assert second_ms == first_ms
 
 
 async def test_a_script_that_fails_after_a_write_keeps_the_write(
