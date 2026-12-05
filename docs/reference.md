@@ -118,13 +118,15 @@ Decided by the head.
 Decided by the head.
 
 - DEADLINE-21: Runs until cancelled. Each `every` it runs `reconcile` when given, claims the due keys in small batches until none is due, and calls `await handle(due)` for each, so every due key reaches a handler at least once.
-- DEADLINE-22: While `handle` runs its claim is extended every `claim_for / 3`; a failed or refused extension stops, and the handling line says so with `claim_kept`; `handle` is never cancelled when its claim runs out; an exception that is no `StoreError` from an extension ends the loop.
+- DEADLINE-22: While `handle` runs its claim is extended every `claim_for / 3`; `handle` is never cancelled when its claim runs out; an exception that is no `StoreError` from an extension ends the loop.
 - DEADLINE-23: `done` follows a `handle` that returns, and changes nothing when the handler ended the claim itself with `recur`, `done` or `cancel` (DEADLINE-9). A `handle` that raises is logged and gets no `done`: what it ended itself stays ended, otherwise its key returns to a worker when its claim runs out. So each use picks its failure rule: to retry, the handler raises without ending the claim; to move to the next tick, it catches its body's `Exception` and calls `recur` after a return and in the `except`, never in a `finally`, so a cancelled body is not recurred.
 - DEADLINE-24: Each `handle` runs in a trace of its own, which ends with it.
 - DEADLINE-25: An outage or a refusal of Redis out of a claim, a `done` or `reconcile` is ridden out with the back-off of the wake channel's following, and the loop ends only when cancelled.
 - DEADLINE-26: `every` is a positive `timedelta`, or it raises `ValueError` naming `every`.
 - DEADLINE-27: `reconcile` runs first in every round, inside the round's trace and failure handling: the host arms its keys there. A `StoreError` it raises, or one chained in its exception, fails the round like a failed claim; any other exception ends the loop and writes no tandem line, so a `reconcile` catches its own temporary failures (its own database, say).
 - DEADLINE-28: Cancelling the loop cancels the running `handle`; the loop calls no `done` and ends no claim for it, so the claim runs out and another worker runs the key again, while a transition the handler made itself stands. Recurrence and Redis `TIME` stay the host's: tandem computes no `due_in`.
+- DEADLINE-29: A failed extension is tried again at the next tick; a refused one stops and marks the claim lost, and the handling line says so with `claim_kept`.
+- DEADLINE-30: A claim lost before its `handle` starts gets neither `handle` nor `done`: its key stays with whatever ended the claim.
 
 ### `deadlines.claim_for`
 
@@ -203,11 +205,14 @@ Decided by the head.
 
 Decided by the head.
 
-- LEASE-16: Runs until cancelled. Each `every` it sweeps expired leases into the lapse queue and claims the due lapses in small batches until none is due, and calls `await handle(lapse)` for each, at least once.
-- LEASE-17: While `handle` runs its claim is extended every `claim_for / 3`; a failed or refused extension stops, and the handling line says so with `claim_kept`; `handle` is never cancelled; an exception that is no `StoreError` from an extension ends the loop.
+- LEASE-16: Runs until cancelled. Each `every` it sweeps expired leases into the lapse queue in bounded batches and claims the due lapses in small batches until none is due, and calls `await handle(lapse)` for each, at least once.
+- LEASE-17: While `handle` runs its claim is extended every `claim_for / 3`; `handle` is never cancelled; an exception that is no `StoreError` from an extension ends the loop.
 - LEASE-18: `done` follows a `handle` that returns; one that raises is logged and its lapse returns to a worker when its claim runs out.
 - LEASE-19: Each `handle` runs in a trace of its own, which ends with it.
 - LEASE-20: An outage or a refusal of Redis is ridden out with the back-off of the wake channel's following; `serve_lapses` ends only when cancelled.
+- LEASE-24: The sweep moves expired leases into the lapse queue in bounded batches, again until one is short, so no script call blocks Redis for long however many leases expired together.
+- LEASE-25: A failed extension is tried again at the next tick; a refused one stops and marks the claim lost, and the handling line says so with `claim_kept`.
+- LEASE-26: A claim lost before its `handle` starts gets neither `handle` nor `done`: its lapse stays with whatever ended the claim.
 
 ### `leases.keys`, `leases.lasts`
 
@@ -573,7 +578,8 @@ Ruled by the operator.
 - LOG-21: A holder is an id (see duty 11), so `holder_id` is the holder string.
 - LOG-22: No line carries a generation, a lock's name, a lapse's
   key, a deadline key, a claim token, a wake payload, a traceparent or the text of a `StoreError`.
-- LOG-23: A lapse or a due key is delivered at least once, so a replay writes a second `lapse_handling.ended` or `deadline_handling.ended`.
+- LOG-23: A lapse or a due key is delivered at least once, so a replay writes a second `lapse_handling.ended` or `deadline_handling.ended`; a claim lost before its turn writes none.
+- LOG-37: `lapse_count` and `deadline_count` count the keys claimed in the round, one lost before its turn included; `failed_count` counts the handlers that raised.
 - LOG-24: The wake carries its sender's traceparent: `following` calls `on_wake` inside `unit_trace(wake.traceparent)`,
   so the handler's lines are in the sender's trace.
 - LOG-26: A round that claims nothing writes no line, except the first failed round of a run of failed rounds (one at
@@ -588,7 +594,7 @@ Ruled by the operator.
 Redis pub/sub delivers a wake to the readers subscribed at that moment and keeps nothing. `following`
 calls the host's re-read at each resync, holds the pod's start until the first one and carries each wake's trace.
 What tandem cannot own is the host's own truth and the fence that refuses a stale effect in the host's own store.
-Eleven duties remain: one for the wake, two for deadlines, four for leases, three for locks and one for logs:
+Twelve duties remain: one for the wake, two for deadlines, five for leases, three for locks and one for logs:
 
 1. **Give the client a `Retry`, so the re-read at `on_resync` survives a Redis restart and a failed `publish` ends.**
    The client is the host's own. After a restart it can still hold stale pooled connections, so the first
@@ -661,3 +667,7 @@ Eleven duties remain: one for the wake, two for deadlines, four for leases, thre
 11. **A holder is an id, never a name, an e-mail address or content, because the host decides what it
     names.** tandem writes the holder as `holder_id` in its lines, so a holder that names a person puts that
     person in the log.
+12. **Run `serve_lapses` on at least one pod of every lease family, because it is the family's sweeper.**
+    `serve_lapses` sweeps the expired leases into the lapse queue and hands each lapse to a handler. Without it
+    expired holders stay in the family's keys and its lapse queue grows; a host that does nothing on a lapse
+    runs it with a `handle` that does nothing.

@@ -8,13 +8,13 @@ from logline import Outcome
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
-from tandem.keys import lapse_keys
+from tandem.keys import lapse_keys, lease_keys
 from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
-from tests.support.serving import CLAIM_FOR, LASTS, LapseEntry
+from tests.support.serving import CLAIM_FOR, FAMILY, LASTS, LapseEntry
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import until
 
@@ -206,3 +206,43 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
         "refused",
     )
     assert (failure["lapse_count"], failure["failed_count"]) == (lapse_count, 0)
+
+
+async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handled_in_one_round(
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    lapse_entry: LapseEntry,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_leases: Callable[..., Leases],
+    observer: Redis,
+    key_prefix: str,
+):
+    """Spec: LEASE-16, LEASE-24."""
+    client = make_client(redis_url)
+    renewer = new_leases(client, lasts=LASTS, claim_for=CLAIM_FOR)
+    sweeping = lapse_entry.plain(proxied_client)
+    # One lapse served first, so that the server has loaded the scripts and the stall below holds
+    # the reply of a sweep, not of a script load.
+    await renewer.renew("warm-up")
+    await until_gone(renewer, "warm-up")
+    warm_up = Handled()
+    async with serving(sweeping, warm_up):
+        await warm_up.received()
+        await lapse_entry.settle(client, sweeping)
+    holders = [f"pod-{number}" for number in range(250)]
+    for holder in holders:
+        await renewer.renew(holder)
+    await until_gone(renewer, holders[-1])
+    handled = Handled()
+    await proxied_client.ping()  # a connection that is set up, so the stall holds no handshake
+    proxy.stall(replies=True)
+
+    async with serving(sweeping, handled):
+        await proxy.replies_stalled()
+        unswept = await observer.zcard(lease_keys(key_prefix, FAMILY).expiry)
+        proxy.restore()
+        await handled.received(len(holders))
+
+    assert 0 < unswept < len(holders)
+    assert {lapse.holder for lapse in handled.items} == set(holders)

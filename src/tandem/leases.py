@@ -128,14 +128,20 @@ return reply
 """
 )
 
-# Every expired lease moves into the lapse queue.
+# A short script even after a mass expiry, as the batch of `locks.py`'s acquire: one Lua call
+# blocks the Redis every app of the fleet shares for as long as it runs.
+_SWEEP_BATCH = 100
+
+# ARGV: the most to move. Expired leases move into the lapse queue; replies with how many moved.
 _SWEEP = (
     _PRELUDE
     + """
-for _, holder in ipairs(redis.call('ZRANGEBYSCORE', keys.expiry, '-inf', now_ms)) do
+local expired = redis.call('ZRANGEBYSCORE', keys.expiry, '-inf', now_ms, 'LIMIT', 0, ARGV[2])
+for _, holder in ipairs(expired) do
   redis.call('ZREM', keys.expiry, holder)
   lapse_out(holder)
 end
+return #expired
 """
 )
 
@@ -404,11 +410,13 @@ class Leases:
 
         Each `every` the expired leases are swept into the lapse queue and the due lapses are
         claimed in small batches until none is due. While `handle` runs its claim is extended every
-        `claim_for / 3`; an extension that Redis fails or refuses stops, and `handle` keeps running,
-        its line saying `claim_kept` false when the claim was lost or may have run out. Any other
-        exception from an extension ends the loop. `done` follows a `handle` that returns; one that
-        raises is logged and its lapse returns when its claim runs out. An outage or a refusal of
-        Redis is ridden out with the back-off of the wake channel's following.
+        `claim_for / 3`; an extension that Redis fails is tried again at the next tick, one that it
+        refuses stops and marks the claim lost, and `handle` keeps running, its line saying
+        `claim_kept` false when the claim was lost or may have run out. A claim lost before its
+        `handle` starts gets neither `handle` nor `done`. Any other exception from an extension ends
+        the loop. `done` follows a `handle` that returns; one that raises is logged and its lapse
+        returns when its claim runs out. An outage or a refusal of Redis is ridden out with the
+        back-off of the wake channel's following.
         """
 
         async def handle_due(due: Due) -> None:
@@ -427,7 +435,9 @@ class Leases:
         )
 
     async def _sweep_expired(self) -> None:
-        await self._scripts.run(_SWEEP)
+        moved = _SWEEP_BATCH
+        while moved == _SWEEP_BATCH:
+            moved = cast(int, await self._scripts.run(_SWEEP, _SWEEP_BATCH))
 
     def _lease_state(self, reply: list[object]) -> LeaseState:
         liveness = _LIVENESS_OF_REPLY[cast(int, reply[0])]

@@ -95,6 +95,10 @@ class ServingEntry[Structure, Item](ABC):
     def name_of(self, item: Item) -> str: ...
 
     @abstractmethod
+    def due_of(self, item: Item) -> Due:
+        """The claimed key and its token behind the handled `item`."""
+
+    @abstractmethod
     def unlogged(self, item: Item) -> list[str]:
         """What no log line of the handling of `item` may carry."""
 
@@ -145,6 +149,9 @@ class DueEntry(ServingEntry[Deadlines, Due]):
 
     def name_of(self, item: Due) -> str:
         return item.key
+
+    def due_of(self, item: Due) -> Due:
+        return item
 
     def unlogged(self, item: Due) -> list[str]:
         return [item.key, item.claim]
@@ -198,6 +205,9 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
 
     def name_of(self, item: Lapse) -> str:
         return item.holder
+
+    def due_of(self, item: Lapse) -> Due:
+        return item.due
 
     def unlogged(self, item: Lapse) -> list[str]:
         return [item.generation]
