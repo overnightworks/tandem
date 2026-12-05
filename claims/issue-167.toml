@@ -1,0 +1,8 @@
+claim_id = "a96c34e8c012446e87e3cf71616ce441"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "956b71f594c3bc90b8d74f8becbdf2c5ec863348"
+branch = "claude/issue-167-tandem-now-ms-reads-redis-time-once"
+scope = ["docs/reference.md", "src/tandem/leases.py", "src/tandem/locks.py", "src/tandem/lua.py", "tests"]
+opened_commit = "c57b9b46df5aa1358ccd829d141e7d8a59fea67d"
+whole_reason = "One clock owner in LUA_KIT, its spec sentence, the two code comments and dead guards it makes obsolete, and its proof; split, the guards would outlive or precede their reason."
