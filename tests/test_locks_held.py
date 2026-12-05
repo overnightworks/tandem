@@ -203,7 +203,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LOCK-19."""
+    """Spec: LOCK-18, LOCK-19."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None
