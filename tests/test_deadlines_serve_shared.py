@@ -654,10 +654,9 @@ async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not
         await observer.hdel(entry.claim_key, waiting)
         await observer.zrem(entry.claimed_key, waiting)
         proxy.restore()
-        # The script is loaded, so each extension is one request, and the next tick's request
-        # waits for the last reply of the tick before: the third request proves that the
-        # extension of the waiting claim was processed.
-        await proxy.requests_passed(3)
+        # The extender awaits every reply before its next request, so the next request proves that
+        # the extension of the waiting claim was processed.
+        await proxy.requests_passed(1)
         held.release()
         (round_line,) = await log_lines.await_of(entry.round_event, entry.logger)
 
