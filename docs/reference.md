@@ -262,8 +262,8 @@ Decided by the head.
 - LOCK-16: The first later extension that returns False is the loss (LOG-34): extending stops and the exit releases nothing.
 - LOCK-18: With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope inside the block can absorb one.
 - LOCK-19: The exit withdraws each cancel it delivered and, when they ended the block, raises `LockLost` instead of `CancelledError`, as `asyncio.timeout` raises `TimeoutError`.
-- LOCK-20: A block that ended first exits as it ended, and the host's own cancellation still propagates.
-- LOCK-21: Entry and exit must then run in one task, or the exit raises `RuntimeError` once it has stopped the keeper and released the lock unless it was lost.
+- LOCK-20: A block that ended before a loss's cancel ended it exits as it ended, and the host's own cancellation still propagates.
+- LOCK-21: With `cancel_on_loss`, entry and exit must run in one task, or the exit raises `RuntimeError` once it has stopped the keeper and released the lock unless it was lost.
 - LOCK-22: With `cancel_on_loss=False` the keeper touches no task: the block runs on, told only by the line, and fences its work itself (duty 9); entry and exit may run in different tasks.
 - LOCK-17: At exit an extension in flight completes, then the lock is released unless it was lost, shielded from cancellation: a cancellation that arrives during either step is held until both end, then propagates.
 
