@@ -601,10 +601,7 @@ async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_i
     client = make_client(redis_url)
     names = ["item-1", "item-2"]
     structure = entry.plain(proxied_client)
-    for name in names:
-        await entry.make_due(client, name)
-    for name in names:
-        await entry.until_claimable(structure, name)
+    await entry.make_batch(client, structure, names)
     held = entry.handler(hold=True)
 
     async with entry.serving(structure, held):
@@ -636,11 +633,8 @@ async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not
 ):
     """Spec: DEADLINE-30, LEASE-26, LOG-37, LOG-29, LOG-11, LOG-23."""
     client = make_client(redis_url)
-    for name in ("item-1", "item-2"):
-        await entry.make_due(client, name)
     structure = entry.plain(make_client(redis_url))
-    await entry.until_claimable(structure, "item-1")
-    await entry.until_claimable(structure, "item-2")
+    await entry.make_batch(client, structure, ("item-1", "item-2"))
     held = entry.handler(hold=True)
 
     async with entry.serving(structure, held):

@@ -4,7 +4,7 @@ a test of what they share runs over both."""
 import asyncio
 import contextlib
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
 from typing import NoReturn, cast
 
@@ -86,6 +86,13 @@ class ServingEntry[Structure, Item](ABC):
     @abstractmethod
     async def until_claimable(self, structure: Structure, name: str = NAME) -> None:
         """Wait until the item made due is one the serving loop would claim."""
+
+    async def make_batch(self, client: Client, structure: Structure, names: Sequence[str]) -> None:
+        """Arrange that the serving loop claims all of `names` in one batch."""
+        for name in names:
+            await self.make_due(client, name)
+        for name in names:
+            await self.until_claimable(structure, name)
 
     @abstractmethod
     def identity(self, name: str) -> dict[str, str]:
