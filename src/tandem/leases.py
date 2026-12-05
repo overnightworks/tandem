@@ -130,7 +130,7 @@ return reply
 
 # A short script even after a mass expiry, as the batch of `locks.py`'s acquire: one Lua call
 # blocks the Redis every app of the fleet shares for as long as it runs.
-_SWEEP_BATCH = 100
+SWEEP_BATCH = 100
 
 # ARGV: the most to move. Expired leases move into the lapse queue; replies with how many moved.
 _SWEEP = (
@@ -435,9 +435,9 @@ class Leases:
         )
 
     async def _sweep_expired(self) -> None:
-        moved = _SWEEP_BATCH
-        while moved == _SWEEP_BATCH:
-            moved = cast(int, await self._scripts.run(_SWEEP, _SWEEP_BATCH))
+        moved = SWEEP_BATCH
+        while moved == SWEEP_BATCH:
+            moved = cast(int, await self._scripts.run(_SWEEP, SWEEP_BATCH))
 
     def _lease_state(self, reply: list[object]) -> LeaseState:
         liveness = _LIVENESS_OF_REPLY[cast(int, reply[0])]
