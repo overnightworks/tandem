@@ -253,9 +253,13 @@ Decided by the head.
 - LOCK-12: An async context manager that extends the lock of `generation` once before the block runs, then every `every`, and releases it at exit unless it was lost.
 - LOCK-13: `every` is a positive `timedelta` below `lasts`, or the call raises `ValueError` naming `every`.
 - LOCK-14: A False from the first extension raises `LockLost` and a `StoreError` raises out of the entry; the block does not run and nothing is released, so a generation that a raised entry leaves runs out after `lasts` (LOCK-7).
-- LOCK-15: A failed later extension, an outage or a refusal, is retried after `every` and never ends the block; a run of failed extensions, counted per block, is logged once and its recovery too (LOG-33).
-- LOCK-16: The first later extension that returns False is the loss (LOG-34): extending stops and the exit releases nothing. With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope inside the block can absorb one; the exit withdraws each cancel it delivered and, when they ended the block, raises `LockLost` instead of `CancelledError`, as `asyncio.timeout` raises `TimeoutError`. A block that ended first exits as it ended, and the host's own cancellation still propagates. Entry and exit must then run in one task, or the exit raises `RuntimeError` once it has stopped the keeper and released the lock unless it was lost. With `cancel_on_loss=False` the keeper touches no task: the block runs on, told only by the line, and fences its work itself (duty 8); entry and exit may run in different tasks.
-- LOCK-17: At exit an extension in flight completes, then the lock is released unless it was lost, shielded from cancellation: a cancellation that arrives during either step is held until both end, then propagates.
+- LOCK-15: A failed later extension, an outage or a refusal, is retried after `every`; the block ends only at the run-out, `lasts` after the start of the last success (LOCK-16). A failed run is logged once, with its recovery (LOG-33).
+- LOCK-16: The loss is the first later extension that returns False or the run-out, whichever comes first (LOG-34): extending stops and the exit releases nothing.
+- LOCK-17: At exit an extension in flight completes, or is cut off at the run-out, which is then the loss; the lock is released unless lost, shielded from cancellation: a cancellation during either step is held until both end, then propagates.
+- LOCK-18: With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope in the block can absorb one.
+- LOCK-19: The exit withdraws each cancel it delivered and, when they ended the block, raises `LockLost` instead of `CancelledError`; a block that ended first exits as it ended, and the host's own cancellation still propagates.
+- LOCK-20: Entry and exit of a `cancel_on_loss` block run in one task, or the exit raises `RuntimeError` once it has stopped the keeper and released the lock unless it was lost.
+- LOCK-21: With `cancel_on_loss=False` the keeper touches no task: the block runs on, told only by the line, and fences its work itself (duty 8); entry and exit may run in different tasks.
 
 ### `await locks.state(name)`
 
@@ -559,7 +563,7 @@ Ruled by the operator.
 | LOG-29 | `deadline_round.ended`, one round of `serve_due` that claimed a key, or the first failure or the recovery of a run of failed rounds | `tandem.deadlines` | info; warning for the first failure of a run of failed rounds | `outcome`, `duration_ms`, `deadline_kind`, `deadline_count`, `failed_count`; `failed_run_count` on a recovery; `reason` (`outage` or `refused`) on a first failure |
 | LOG-30 | `deadline_handler.failed`, a `handle` that raised without a `StoreError` in its failure | `tandem.deadlines` | error, with the traceback | `error_type`, `deadline_kind` |
 | LOG-33 | `lock_keeping.ended`, a background run of extensions of `held` that fails: its first failed extension, then the first extension that succeeds after the run | `tandem.locks` | warning for the first failure, info for the recovery | `outcome`, `duration_ms`, `lock_family`; `reason` (`outage` or `refused`) when failed; `failed_run_count` at the recovery, which counts the run; the run is per `held` block |
-| LOG-34 | `lock.lost`, the first extension of `held` after its entry that returned False | `tandem.locks` | warning | `lock_family` |
+| LOG-34 | `lock.lost`, the first extension of `held` after its entry that returned False, or the run-out of its extensions (LOCK-15) | `tandem.locks` | warning | `lock_family` |
 | LOG-35 | `lock_release.failed`, the release at the exit of `held` failed after a cancellation | `tandem.locks` | error | `error_type`, `lock_family` |
 
 - LOG-18: `outcome` is `ok`, `failed` or `cancelled`; a failed call raises `StoreError` after its line, and a
@@ -574,6 +578,7 @@ Ruled by the operator.
   error line when a cancellation hides a failed release; that exit's `lock_release.ended` is then a warning, not the
   info of LOG-5, only when the cancellation came before the release and the release ran uncancelled; a cancellation
   during the release leaves `lock_release.ended` at info with outcome `cancelled`.
+- LOG-37: A run of failed extensions of `held` that ends in a run-out writes no recovery line (LOG-33).
 - LOG-20: A refusal that reaches the host as `StoreError` out of the entry of `following` writes no line:
   the host's layer logs it.
 - LOG-21: A holder is an id (see duty 11), so `holder_id` is the holder string.

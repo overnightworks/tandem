@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 
 from tandem import Liveness, LockLost, Locks, StoreError
 from tests.support.deadlines import redis_ms, until_redis_ms
-from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS
+from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS, RIDE_OUT_LASTS
 from tests.support.locks import FAMILY, wipe
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -61,8 +61,8 @@ def pod(
 
 @pytest.fixture
 def proxied_pod(proxied_client: Redis, new_locks: Callable[..., Locks]) -> Locks:
-    """Locks on a client through the proxy, so a test may stall what it sends."""
-    return new_locks(proxied_client, lasts=LASTS)
+    """Locks on a client through the proxy, so a test may stall what it sends and ride it out."""
+    return new_locks(proxied_client, lasts=RIDE_OUT_LASTS)
 
 
 async def _extension_in_flight(proxy: TcpProxy) -> None:
@@ -153,7 +153,7 @@ async def test_a_refusal_at_the_entry_raises_store_error_and_the_body_does_not_r
 async def test_a_loss_in_cancel_mode_ends_the_block_with_lock_lost_and_releases_nothing(
     pod: Locks, observer: Redis, key_prefix: str, log_lines: LogLines
 ):
-    """Spec: LOCK-16, LOG-34."""
+    """Spec: LOCK-16, LOCK-18, LOCK-19, LOG-34."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None
@@ -203,7 +203,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LOCK-16."""
+    """Spec: LOCK-19."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None
@@ -226,7 +226,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
 async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_lock(
     cancel_on_loss: bool, pod: Locks
 ):
-    """Spec: LOCK-16, LOCK-17."""
+    """Spec: LOCK-19, LOCK-17."""
     generation = await _acquired(pod)
     inside = asyncio.Event()
 
@@ -247,7 +247,7 @@ async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_l
 async def test_the_hosts_cancellation_after_the_keepers_stays_a_cancellation_not_a_lock_lost(
     pod: Locks, observer: Redis, key_prefix: str
 ):
-    """Spec: LOCK-16."""
+    """Spec: LOCK-19."""
     generation = await _acquired(pod)
     absorbed = asyncio.Event()
 
@@ -273,7 +273,7 @@ async def test_a_loss_in_tell_only_mode_is_only_told_and_the_block_exits_in_anot
     key_prefix: str,
     log_lines: LogLines,
 ):
-    """Spec: LOCK-16, LOG-34."""
+    """Spec: LOCK-16, LOCK-21, LOG-34."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None
@@ -291,6 +291,133 @@ async def test_a_loss_in_tell_only_mode_is_only_told_and_the_block_exits_in_anot
     assert task.cancelling() == 0
     assert not log_lines.of("lock_release.ended", _LOGGER)
     assert len(log_lines.of("lock.lost", _LOGGER)) == 1
+
+
+_NEAR_LASTS = timedelta(milliseconds=550)  # one pause fits before the deadline, a second does not
+
+
+async def _lost_at_the_run_out(
+    locks: Locks, generation: str, every: timedelta, begin_trouble: Callable[[], Awaitable[None]]
+) -> float:
+    """Hold the lock, begin the trouble inside the block, and return the seconds from the entry
+    until `LockLost` ended the block: no extension succeeded after the entry's own."""
+    loop = asyncio.get_running_loop()
+    entered_at = loop.time()
+    with pytest.raises(LockLost):
+        async with locks.held(LOCK_NAME, generation, every=every):
+            await begin_trouble()
+            await _never()
+    return loop.time() - entered_at
+
+
+def _assert_lost_once_and_nothing_released(log_lines: LogLines, generation: str) -> None:
+    (line,) = log_lines.of("lock.lost", _LOGGER)
+    assert (line["level"], line["lock_family"]) == ("warning", FAMILY)
+    assert not log_lines.of("lock_release.ended", _LOGGER)
+    assert not log_lines.of("lock_release.failed", _LOGGER)
+    log_lines.assert_none_holds(generation)
+    log_lines.assert_none_holds(LOCK_NAME)
+
+
+@pytest.mark.parametrize(
+    "every",
+    [EVERY, _NEAR_LASTS],
+    ids=["many-attempts-before-the-deadline", "pausing-at-the-deadline"],
+)
+async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_the_deadline(
+    every: timedelta,
+    store_failure: StoreFailure,
+    new_locks: Callable[..., Locks],
+    log_lines: LogLines,
+):
+    """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-37."""
+    locks = new_locks(store_failure.client, lasts=LASTS)
+    generation = await _acquired(locks)
+
+    seconds = await _lost_at_the_run_out(locks, generation, every, store_failure.begin)
+
+    assert seconds >= LASTS.total_seconds()
+    assert await store_failure.failures() <= LASTS // every  # no attempt came after the deadline
+    failures = log_lines.of("lock_keeping.ended", _LOGGER)
+    assert [(line["level"], line["outcome"]) for line in failures] == [
+        ("warning", Outcome.FAILED)
+    ] * len(failures)
+    assert len(failures) == min(1, await store_failure.failures())  # the first failure, no recovery
+    _assert_lost_once_and_nothing_released(log_lines, generation)
+
+
+async def test_an_extension_that_hangs_is_cut_off_at_the_deadline_and_the_lock_is_lost(
+    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogLines
+):
+    """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-37."""
+    locks = new_locks(proxied_client, lasts=LASTS)
+    generation = await _acquired(locks)
+
+    async def stall() -> None:
+        proxy.stall()
+
+    seconds = await _lost_at_the_run_out(locks, generation, _NEAR_LASTS, stall)
+
+    await within(proxy.requests_stalled())  # the call was in flight when the deadline cut it off
+    assert seconds >= LASTS.total_seconds()
+    assert not log_lines.of("lock_keeping.ended", _LOGGER)
+    _assert_lost_once_and_nothing_released(log_lines, generation)
+
+
+async def test_a_reply_that_stalls_after_redis_applied_the_extension_loses_the_lock_all_the_same(
+    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogLines
+):
+    """Spec: LOCK-15, LOCK-16, LOG-34."""
+    locks = new_locks(proxied_client, lasts=LASTS)
+    generation = await _acquired(locks)
+
+    async def stall_replies() -> None:
+        proxy.stall(replies=True)
+
+    seconds = await _lost_at_the_run_out(locks, generation, _NEAR_LASTS, stall_replies)
+
+    await within(proxy.replies_stalled())  # Redis answered the extension: it applied it
+    assert seconds >= LASTS.total_seconds()
+    _assert_lost_once_and_nothing_released(log_lines, generation)
+
+
+async def test_the_exit_waiting_on_an_extension_that_stalls_returns_at_the_deadline(
+    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogLines
+):
+    """Spec: LOCK-16, LOCK-17, LOG-34."""
+    locks = new_locks(proxied_client, lasts=LASTS)
+    generation = await _acquired(locks)
+    loop = asyncio.get_running_loop()
+    entered_at = loop.time()
+
+    async def block() -> None:
+        async with locks.held(LOCK_NAME, generation, every=EVERY):
+            await _extension_in_flight(proxy)
+
+    await within(block())
+
+    assert loop.time() - entered_at >= LASTS.total_seconds()
+    _assert_lost_once_and_nothing_released(log_lines, generation)
+
+
+async def test_a_run_out_without_cancel_on_loss_does_not_cancel_the_block_and_releases_nothing(
+    store_failure: StoreFailure,
+    new_locks: Callable[..., Locks],
+    log_lines: LogLines,
+):
+    """Spec: LOCK-15, LOCK-16, LOCK-21, LOG-34."""
+    locks = new_locks(store_failure.client, lasts=LASTS)
+    generation = await _acquired(locks)
+    task = asyncio.current_task()
+    assert task is not None
+
+    async with locks.held(LOCK_NAME, generation, every=EVERY, cancel_on_loss=False):
+        await store_failure.begin()
+        await log_lines.await_of("lock.lost", _LOGGER)
+        await elapsed(3 * EVERY.total_seconds())  # a cancel would have landed by now
+
+    assert task.cancelling() == 0
+    _assert_lost_once_and_nothing_released(log_lines, generation)
 
 
 @pytest.mark.parametrize("cancel_on_loss", [True, False])
@@ -378,7 +505,7 @@ async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_releas
     proxied_refusal: StoreFailure, new_locks: Callable[..., Locks], log_lines: LogLines
 ):
     """Spec: LOCK-17, LOG-35."""
-    locks = new_locks(proxied_refusal.client, lasts=LASTS)
+    locks = new_locks(proxied_refusal.client, lasts=RIDE_OUT_LASTS)
     generation = await _acquired(locks)
     cancelled_itself = asyncio.Event()
 
@@ -541,7 +668,7 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
 async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the_lock_is_released(
     pod: Locks,
 ):
-    """Spec: LOCK-16, LOCK-17."""
+    """Spec: LOCK-20, LOCK-17."""
     generation = await _acquired(pod)
     stack = AsyncExitStack()
     await stack.enter_async_context(pod.held(LOCK_NAME, generation, every=EVERY))
@@ -557,7 +684,7 @@ async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the
 async def test_cancel_mode_exited_in_another_task_withdraws_the_cancels_the_keeper_delivered(
     pod: Locks, observer: Redis, key_prefix: str
 ):
-    """Spec: LOCK-16, LOCK-17."""
+    """Spec: LOCK-20, LOCK-19."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None

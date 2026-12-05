@@ -123,9 +123,9 @@ pod re-read, and nothing more.
 
 **Failure.** Every failure of Redis is a `StoreError` that says whether it was an outage or a refusal. The
 serving loops ride out both as failed rounds with a back-off and end only when cancelled; `kept` and `held`
-retry a failed background call after `every`; `following` rides out an outage and ends on a refusal, which is
-its `on_failed` contract; `publish` says nothing of whether the wake arrived. The [reference](reference.md)
-says how a failure reaches the host.
+retry a failed background call after `every`, `held` until `lasts` have passed since its last success;
+`following` rides out an outage and ends on a refusal, which is its `on_failed` contract; `publish` says
+nothing of whether the wake arrived. The [reference](reference.md) says how a failure reaches the host.
 
 **Logging.** Every log point writes through logline's event contract on a standard-library logger
 `tandem.<module>`: a literal `<noun>.<verb_past>` event with its fields in `extra=`. tandem never calls
