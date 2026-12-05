@@ -355,7 +355,7 @@ Decided by the head.
 
 Decided by the head.
 
-- LUA-1: Redis `TIME` in milliseconds.
+- LUA-1: Redis `TIME` in milliseconds, read once per `EVAL` or `EVALSHA` of a script `LUA_KIT` begins, as Redis 7.2 and later do; not for a Redis Functions library, whose top-level code runs once at load.
 
 ### `tandem.epoch_settled(epoch_key, now_ms, lasts_ms)`
 

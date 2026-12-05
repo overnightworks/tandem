@@ -7,10 +7,15 @@
 LUA_KIT = """
 local tandem = {}
 
--- Redis TIME in milliseconds; no pod clock is read.
+-- Redis TIME in milliseconds; no pod clock is read. The first call of a run reads it and every
+-- later call of that run returns that instant, whatever a server's TIME does within a script.
+local run_now_ms
 function tandem.now_ms()
-  local time = redis.call('TIME')
-  return tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+  if not run_now_ms then
+    local time = redis.call('TIME')
+    run_now_ms = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+  end
+  return run_now_ms
 end
 
 -- Creates the epoch, the Redis time of the first command after Redis lost its data, when it is

@@ -93,7 +93,7 @@ _STATE = (
     _PRELUDE
     + """
 if state and state[1] == 'held' then
-  return {'held', state[2], math.max(state[3] - tandem.now_ms(), 0)}
+  return {'held', state[2], state[3] - tandem.now_ms()}
 end
 return state
 """
