@@ -350,11 +350,17 @@ The type of the Redis client tandem takes, for a host's own parameter.
 
 Lua that defines the table `tandem`; `Script` prepends it. `keys` of the deadline functions below is a table with the fields `due`, `claimed` and `claim`, built from the script's `KEYS` as above; that of `lock_state` and `lease_state` has the fields `epoch`, `expiry` and `generation`.
 
+### `milliseconds(span)`
+
+Decided by the head.
+
+- LUA-10: The `timedelta` span in whole milliseconds, rounded up, as an `int`: the form every `*_ms` argument of `LUA_KIT` takes. A positive span below one millisecond gives 1.
+
 ### `tandem.now_ms()`
 
 Decided by the head.
 
-- LUA-1: Redis `TIME` in milliseconds.
+- LUA-1: Redis `TIME` in milliseconds, read once per `EVAL` or `EVALSHA` of a script `LUA_KIT` begins, as Redis 7.2 and later do; not for a Redis Functions library, whose top-level code runs once at load.
 
 ### `tandem.epoch_settled(epoch_key, now_ms, lasts_ms)`
 

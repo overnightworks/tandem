@@ -11,6 +11,7 @@ from tandem.locks import LockLost, Locks, LockState
 from tandem.lua import LUA_KIT
 from tandem.script import Script
 from tandem.slots import Slots
+from tandem.spans import milliseconds
 from tandem.wake import Wake, WakeChannel
 
 __version__ = "0.18.0"
@@ -40,6 +41,7 @@ __all__ = [
     "WakeChannel",
     "__version__",
     "checked_segment",
+    "milliseconds",
     "testing",
     "wake_channel",
 ]
