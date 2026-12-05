@@ -319,7 +319,7 @@ What `kept` yields.
 
 ### `LockLost`
 
-The exception of `held`, with no fields: its lock is not the block's any more, at the entry or at the exit of a block that a loss cancelled (LOCK-14, LOCK-16).
+The exception of `held`, with no fields: its lock is not the block's any more, at the entry or at the exit of a block that a loss cancelled (LOCK-14, LOCK-19).
 
 ### `LeaseState(liveness, generation, remaining)`
 
