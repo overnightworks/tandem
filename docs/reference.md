@@ -258,7 +258,7 @@ Decided by the head.
 - LOCK-12: An async context manager that extends the lock of `generation` once before the block runs, then every `every`, and releases it at exit unless it was lost.
 - LOCK-13: `every` is a positive `timedelta` below `lasts`, or the call raises `ValueError` naming `every`.
 - LOCK-14: A False from the first extension raises `LockLost` and a `StoreError` raises out of the entry; the block does not run and nothing is released, so a generation that a raised entry leaves runs out after `lasts` (LOCK-7).
-- LOCK-15: A failed later extension, an outage or a refusal, is retried after `every`; the block ends only at the run-out, `lasts` after the start of the last success (LOCK-16); a run of failed extensions, counted per block, is logged once and its recovery too (LOG-33).
+- LOCK-15: A failed later extension, an outage or a refusal, is retried after `every`; the block ends only at the run-out, `lasts` after the start of the last success (LOCK-16). A failed run is logged once, with its recovery (LOG-33).
 - LOCK-16: The loss is the first later extension that returns False or the run-out, whichever comes first (LOG-34): extending stops and the exit releases nothing.
 - LOCK-17: At exit an extension in flight completes, or is cut off at the run-out, which is then the loss; the lock is released unless lost, shielded from cancellation: a cancellation during either step is held until both end, then propagates.
 - LOCK-18: With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope inside the block can absorb one.
