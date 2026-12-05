@@ -4,7 +4,7 @@ a test of what they share runs over both."""
 import asyncio
 import contextlib
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
 from typing import NoReturn, cast
 
@@ -87,12 +87,23 @@ class ServingEntry[Structure, Item](ABC):
     async def until_claimable(self, structure: Structure, name: str = NAME) -> None:
         """Wait until the item made due is one the serving loop would claim."""
 
+    async def make_batch(self, client: Client, structure: Structure, names: Sequence[str]) -> None:
+        """Arrange that the serving loop claims all of `names` in one batch."""
+        for name in names:
+            await self.make_due(client, name)
+        for name in names:
+            await self.until_claimable(structure, name)
+
     @abstractmethod
     def identity(self, name: str) -> dict[str, str]:
         """The fields the handling lines of `name` carry."""
 
     @abstractmethod
     def name_of(self, item: Item) -> str: ...
+
+    @abstractmethod
+    def due_of(self, item: Item) -> Due:
+        """The claimed key and its token behind the handled `item`."""
 
     @abstractmethod
     def unlogged(self, item: Item) -> list[str]:
@@ -146,6 +157,9 @@ class DueEntry(ServingEntry[Deadlines, Due]):
     def name_of(self, item: Due) -> str:
         return item.key
 
+    def due_of(self, item: Due) -> Due:
+        return item
+
     def unlogged(self, item: Due) -> list[str]:
         return [item.key, item.claim]
 
@@ -198,6 +212,9 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
 
     def name_of(self, item: Lapse) -> str:
         return item.holder
+
+    def due_of(self, item: Lapse) -> Due:
+        return item.due
 
     def unlogged(self, item: Lapse) -> list[str]:
         return [item.generation]

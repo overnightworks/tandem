@@ -203,7 +203,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
     observer: Redis,
     key_prefix: str,
 ):
-    """Spec: LOCK-18, LOCK-19."""
+    """Spec: LOCK-18, LOCK-19, LOCK-20."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None
@@ -226,7 +226,7 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
 async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_lock(
     cancel_on_loss: bool, pod: Locks
 ):
-    """Spec: LOCK-19, LOCK-17."""
+    """Spec: LOCK-20, LOCK-17."""
     generation = await _acquired(pod)
     inside = asyncio.Event()
 
@@ -247,7 +247,7 @@ async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_l
 async def test_the_hosts_cancellation_after_the_keepers_stays_a_cancellation_not_a_lock_lost(
     pod: Locks, observer: Redis, key_prefix: str
 ):
-    """Spec: LOCK-19."""
+    """Spec: LOCK-20."""
     generation = await _acquired(pod)
     absorbed = asyncio.Event()
 
@@ -273,7 +273,7 @@ async def test_a_loss_in_tell_only_mode_is_only_told_and_the_block_exits_in_anot
     key_prefix: str,
     log_lines: LogLines,
 ):
-    """Spec: LOCK-16, LOCK-21, LOG-34."""
+    """Spec: LOCK-16, LOCK-22, LOG-34."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None
@@ -330,7 +330,7 @@ async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_th
     new_locks: Callable[..., Locks],
     log_lines: LogLines,
 ):
-    """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-37."""
+    """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-38."""
     locks = new_locks(store_failure.client, lasts=LASTS)
     generation = await _acquired(locks)
 
@@ -385,7 +385,7 @@ async def test_an_extension_that_stalls_is_cut_off_at_the_deadline_and_the_lock_
     new_locks: Callable[..., Locks],
     log_lines: LogLines,
 ):
-    """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-37."""
+    """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-38."""
     locks = new_locks(proxied_client, lasts=LASTS)
     generation = await _acquired(locks)
 
@@ -425,7 +425,7 @@ async def test_a_run_out_without_cancel_on_loss_does_not_cancel_the_block_and_re
     new_locks: Callable[..., Locks],
     log_lines: LogLines,
 ):
-    """Spec: LOCK-15, LOCK-16, LOCK-21, LOG-34."""
+    """Spec: LOCK-15, LOCK-16, LOCK-22, LOG-34."""
     locks = new_locks(store_failure.client, lasts=LASTS)
     generation = await _acquired(locks)
     task = asyncio.current_task()
@@ -688,7 +688,7 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
 async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the_lock_is_released(
     pod: Locks,
 ):
-    """Spec: LOCK-20, LOCK-17."""
+    """Spec: LOCK-21, LOCK-17."""
     generation = await _acquired(pod)
     stack = AsyncExitStack()
     await stack.enter_async_context(pod.held(LOCK_NAME, generation, every=EVERY))
@@ -704,7 +704,7 @@ async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the
 async def test_cancel_mode_exited_in_another_task_withdraws_the_cancels_the_keeper_delivered(
     pod: Locks, observer: Redis, key_prefix: str
 ):
-    """Spec: LOCK-20, LOCK-19."""
+    """Spec: LOCK-19, LOCK-17."""
     generation = await _acquired(pod)
     task = asyncio.current_task()
     assert task is not None

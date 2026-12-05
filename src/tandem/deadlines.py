@@ -196,14 +196,16 @@ class Deadlines(DeadlineQueue):
 
         Each `every`, `reconcile` runs when given, where a host arms its keys, and the due keys are
         claimed in small batches until none is due. While `handle` runs its claim is extended every
-        `claim_for / 3`; an extension that Redis fails or refuses stops, and `handle` keeps running,
-        its line saying `claim_kept` false when the claim was lost or may have run out. Any other
-        exception from an extension ends the loop. `done` follows a `handle` that returns; one that
-        ends the claim itself (`recur`, `done`, `cancel`) leaves that standing. One that raises is
-        logged and its key returns when its claim runs out, unless it ended the claim first. An
-        outage or a refusal of Redis, from `reconcile`, a claim or a `done`, is ridden out with a
-        back-off; any other exception from `reconcile` ends the loop. Cancelling the loop cancels
-        the running `handle` and leaves its claim to run out.
+        `claim_for / 3`; an extension that Redis fails is tried again at the next tick, one that it
+        refuses stops and marks the claim lost, and `handle` keeps running, its line saying
+        `claim_kept` false when the claim was lost or may have run out. A claim lost before its
+        `handle` starts gets neither `handle` nor `done`. Any other exception from an extension ends
+        the loop. `done` follows a `handle` that returns; one that ends the claim itself (`recur`,
+        `done`, `cancel`) leaves that standing. One that raises is logged and its key returns when
+        its claim runs out, unless it ended the claim first. An outage or a refusal of Redis, from
+        `reconcile`, a claim or a `done`, is ridden out with a back-off; any other exception from
+        `reconcile` ends the loop. Cancelling the loop cancels the running `handle` and leaves its
+        claim to run out.
         """
         await serve_queue(
             self,
@@ -259,13 +261,12 @@ def _loop_time() -> float:
 @dataclass
 class _Claim:
     """What a handling knows of its claim: when it surely still runs, in loop time, which is just
-    before the last claim or extension that succeeded plus `claim_for`; whether an extension
-    answered that it is gone; and whether extensions go on. A refusal or an outage leaves the time
-    as it is: a refusal changes nothing and an outage may have applied the extension."""
+    before the last claim or extension that succeeded plus `claim_for`; and whether an extension
+    answered that it is gone. A refusal or an outage leaves the time as it is: a refusal changes
+    nothing and an outage may have applied the extension."""
 
     surely_until: float
     lost: bool = False
-    extending: bool = True
 
     def report_unless_kept(self, timer: StepTimer) -> None:
         """Mark the handling's line when the claim was lost or may have run out by now."""
@@ -478,6 +479,10 @@ class _Serving:
     async def _handle_one(self, due: Due, claims: dict[Due, _Claim], tally: _RoundTally) -> None:
         tally.claimed += 1
         claim = claims[due]
+        if claim.lost:
+            # Whatever ended the claim owns the key now: no `handle`, no `done`, no line.
+            del claims[due]
+            return
         fields = self._fields_of(due)
         failure = None
         with unit_trace(None):
@@ -503,18 +508,17 @@ class _Serving:
         while True:
             await asyncio.sleep(self._claim_seconds / _CLAIM_EXTENSIONS_PER_CLAIM)
             for due, claim in tuple(claims.items()):
-                if claim.extending:
+                if not claim.lost:
                     await self._extend_claim(due, claim)
 
     async def _extend_claim(self, due: Due, claim: _Claim) -> None:
-        """Extend the claim of `due`; the first `StoreError` or `False` ends its extensions."""
+        """Extend the claim of `due`: a `StoreError` is tried again at the next tick, a refusal
+        marks the claim lost."""
         extension_began_at = _loop_time()
         try:
             extended = await self._queue.extend(due)
         except StoreError:
-            claim.extending = False
             return
-        claim.extending = extended
         if extended:
             claim.surely_until = extension_began_at + self._claim_seconds
         else:
