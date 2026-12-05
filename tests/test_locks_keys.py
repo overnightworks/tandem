@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -60,7 +61,6 @@ async def test_a_family_named_like_a_lease_family_or_a_fixed_key_shares_no_key_a
         pytest.param("family", "", id="family-empty"),
         pytest.param("lasts", timedelta(0), id="lasts-zero"),
         pytest.param("lasts", timedelta(seconds=-1), id="lasts-negative"),
-        pytest.param("lasts", 30, id="lasts-not-a-timedelta"),
     ],
 )
 @pytest.mark.parametrize("structure", [Locks, Slots], ids=["locks", "slots"])
@@ -69,14 +69,26 @@ def test_a_prefix_a_family_or_lasts_that_is_invalid_fails_at_construction_naming
     redis_url: str,
     structure: type[Locks | Slots],
     argument: str,
-    value: object,
+    value: str | timedelta,
 ):
     """Spec: LOCK-1, SLOT-1."""
     arguments = {"key_prefix": "skat", "family": "gpu", "lasts": timedelta(seconds=30)}
     client = make_client(redis_url)
 
     with pytest.raises(ValueError, match=argument):
-        structure(client, **{**arguments, argument: value})  # pyright: ignore[reportArgumentType] - the case passes a wrong type on purpose
+        structure(client, **{**arguments, argument: value})
+
+
+@pytest.mark.parametrize("structure", [Locks, Slots], ids=["locks", "slots"])
+def test_a_lasts_read_from_configuration_that_is_no_timedelta_fails_at_construction(
+    make_client: Callable[..., Redis], redis_url: str, structure: type[Locks | Slots]
+):
+    """Spec: LOCK-1, SLOT-1."""
+    configured = "30"
+    client = make_client(redis_url)
+
+    with pytest.raises(ValueError, match="lasts"):
+        structure(client, key_prefix="skat", family="gpu", lasts=json.loads(configured))
 
 
 @pytest.mark.parametrize("name", ANY_STRINGS)

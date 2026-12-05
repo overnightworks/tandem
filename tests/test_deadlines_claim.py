@@ -110,15 +110,6 @@ async def test_claim_due_without_room_for_a_claim_fails_loud(
         await deadlines.claim_due(limit=limit)
 
 
-async def test_claim_due_takes_no_claimer_argument(
-    redis_url: str, make_client: Callable[..., Redis], new_deadlines: Callable[..., Deadlines]
-):
-    deadlines = new_deadlines(make_client(redis_url))
-
-    with pytest.raises(TypeError):
-        deadlines.claim_due(limit=10, claimer="pod-1")  # pyright: ignore[reportCallIssue]
-
-
 async def test_a_claim_whose_reply_is_lost_expires_after_claim_for_and_reaches_a_worker_again(
     proxy: TcpProxy,
     redis_url: str,

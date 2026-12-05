@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -94,6 +95,24 @@ def test_a_prefix_or_family_that_is_no_segment_fails_at_construction_naming_the_
         Leases(client, lasts=span, claim_for=span, **{**arguments, argument: value})
 
 
+def test_a_prefix_read_from_configuration_as_a_number_fails_at_construction(
+    make_client: Callable[..., Redis], redis_url: str
+):
+    """Spec: LEASE-1."""
+    configured = "5"
+    client = make_client(redis_url)
+    span = timedelta(seconds=30)
+
+    with pytest.raises(ValueError, match="key_prefix"):
+        Leases(
+            client,
+            key_prefix=json.loads(configured),
+            family="owner",
+            lasts=span,
+            claim_for=span,
+        )
+
+
 @pytest.mark.parametrize(
     ("argument", "value"),
     [
@@ -122,16 +141,30 @@ def test_a_lasts_or_claim_for_that_is_no_positive_timedelta_fails_loud(
 
 @pytest.mark.parametrize(
     "every",
-    [timedelta(0), timedelta(seconds=-1), timedelta(seconds=30), timedelta(seconds=31), 5],
+    [timedelta(0), timedelta(seconds=-1), timedelta(seconds=30), timedelta(seconds=31)],
 )
 def test_an_every_that_is_not_positive_or_not_below_lasts_fails_loud(
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
     redis_url: str,
-    every: object,
+    every: timedelta,
 ):
     """Spec: LEASE-13."""
     leases = new_leases(make_client(redis_url), lasts=timedelta(seconds=30))
 
     with pytest.raises(ValueError, match="every"):
-        leases.kept("pod-a", every=every)  # pyright: ignore[reportArgumentType]
+        leases.kept("pod-a", every=every)
+
+
+@pytest.mark.parametrize("configured", [pytest.param("5", id="every-read-as-a-number")])
+def test_an_every_read_from_configuration_that_is_no_timedelta_fails_loud(
+    make_client: Callable[..., Redis],
+    new_leases: Callable[..., Leases],
+    redis_url: str,
+    configured: str,
+):
+    """Spec: LEASE-13."""
+    leases = new_leases(make_client(redis_url), lasts=timedelta(seconds=30))
+
+    with pytest.raises(ValueError, match="every"):
+        leases.kept("pod-a", every=json.loads(configured))

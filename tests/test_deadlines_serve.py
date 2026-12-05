@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import Callable
 from datetime import timedelta
@@ -229,9 +230,9 @@ async def test_reconcile_runs_inside_the_trace_of_the_round_that_claims_after_it
     assert first_reconcile["trace_id"] == first_round["trace_id"]
 
 
-@pytest.mark.parametrize("every", [timedelta(0), timedelta(seconds=-1), 0.05])
+@pytest.mark.parametrize("every", [timedelta(0), timedelta(seconds=-1)])
 async def test_every_that_is_not_a_positive_timedelta_is_refused(
-    every: timedelta | float,
+    every: timedelta,
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
@@ -241,7 +242,22 @@ async def test_every_that_is_not_a_positive_timedelta_is_refused(
     handler = Handler[Due]()
 
     with pytest.raises(ValueError, match="every"):
-        await deadlines.serve_due(handler, every=every)  # pyright: ignore[reportArgumentType]
+        await deadlines.serve_due(handler, every=every)
+
+
+@pytest.mark.parametrize("configured", [pytest.param("0.05", id="every-read-as-a-number")])
+async def test_every_read_from_configuration_that_is_no_timedelta_is_refused(
+    configured: str,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_deadlines: Callable[..., Deadlines],
+):
+    """Spec: DEADLINE-26."""
+    deadlines = new_deadlines(make_client(redis_url))
+    handler = Handler[Due]()
+
+    with pytest.raises(ValueError, match="every"):
+        await deadlines.serve_due(handler, every=json.loads(configured))
 
 
 async def test_cancelling_the_loop_cancels_the_handler_and_the_claim_runs_out_for_another_worker(

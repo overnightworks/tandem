@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -75,17 +76,35 @@ async def test_a_family_named_like_another_structures_family_or_a_fixed_token_sh
     assert slot_key(key_prefix, name) not in await keys_of(observer, key_prefix)
 
 
-@pytest.mark.parametrize(
-    "limits", [{}, {"person-a": -1}, {"person-a": True}, {"person-a": 1.5}, {"person-a": "3"}]
-)
+@pytest.mark.parametrize("limits", [{}, {"person-a": -1}, {"person-a": True}])
 async def test_limits_that_are_empty_or_hold_a_cap_that_is_not_a_count_raise_naming_limits(
     make_client: Callable[..., Redis],
     redis_url: str,
     new_slots: Callable[..., Slots],
-    limits: dict[str, object],
+    limits: dict[str, int],
 ):
     """Spec: SLOT-4."""
     slots = new_slots(make_client(redis_url))
 
     with pytest.raises(ValueError, match="limits"):
-        await slots.take(limits)  # pyright: ignore[reportArgumentType] - the case passes a wrong type on purpose
+        await slots.take(limits)
+
+
+@pytest.mark.parametrize(
+    "configured",
+    [
+        pytest.param('{"person-a": 1.5}', id="cap-read-as-a-fraction"),
+        pytest.param('{"person-a": "3"}', id="cap-read-as-text"),
+    ],
+)
+async def test_limits_read_from_configuration_with_a_cap_that_is_no_count_raise_naming_limits(
+    make_client: Callable[..., Redis],
+    redis_url: str,
+    new_slots: Callable[..., Slots],
+    configured: str,
+):
+    """Spec: SLOT-4."""
+    slots = new_slots(make_client(redis_url))
+
+    with pytest.raises(ValueError, match="limits"):
+        await slots.take(json.loads(configured))

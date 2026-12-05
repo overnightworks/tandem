@@ -1,4 +1,3 @@
-# ruff: noqa: T201 - this process reports to its parent test on stdout
 """A pod as a process: `renew URL PREFIX HOLDER LASTS_MS` or `serve URL PREFIX CLAIM_FOR_MS`."""
 
 import asyncio
@@ -8,6 +7,7 @@ from datetime import timedelta
 from redis.asyncio import Redis
 
 from tandem import Lapse, Leases
+from tests.support.child_process import report
 
 FAMILY = "owner"
 
@@ -19,16 +19,16 @@ async def main(command: str, url: str, key_prefix: str, argument: str, *rest: st
     try:
         if command == "renew":
             await leases.renew(argument)
-            print("RENEWED", flush=True)
+            report("RENEWED")
             await asyncio.Event().wait()
         else:
-            await leases.serve_lapses(report, every=timedelta(seconds=0.05))
+            await leases.serve_lapses(report_lapse, every=timedelta(seconds=0.05))
     finally:
         await client.aclose()
 
 
-async def report(lapse: Lapse) -> None:
-    print(f"HANDLING {lapse.holder}", flush=True)
+async def report_lapse(lapse: Lapse) -> None:
+    report(f"HANDLING {lapse.holder}")
     await asyncio.Event().wait()
 
 

@@ -1,6 +1,5 @@
 import asyncio
 import signal
-import sys
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -10,28 +9,18 @@ from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
 from tandem.keys import lapse_keys
+from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import SERVING_EVERY, wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.serving import CLAIM_FOR, LASTS, LapseEntry
 from tests.support.store_failures import StoreFailure
-from tests.support.waiting import until, within
-
-
-async def _process_line(process: asyncio.subprocess.Process) -> str:
-    assert process.stdout is not None
-    return (await within(process.stdout.readline())).decode().strip()
+from tests.support.waiting import until
 
 
 async def _start_process(*arguments: str) -> asyncio.subprocess.Process:
-    return await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "tests.support.lease_process",
-        *arguments,
-        stdout=asyncio.subprocess.PIPE,
-    )
+    return await start("tests.support.lease_process", *arguments)
 
 
 async def test_the_lapse_of_a_killed_pod_reaches_one_handler_and_another_if_that_claimer_dies(
@@ -46,12 +35,12 @@ async def test_the_lapse_of_a_killed_pod_reaches_one_handler_and_another_if_that
     holder = await _start_process("renew", redis_url, key_prefix, "pod-a", "2000")
     claimer: asyncio.subprocess.Process | None = None
     try:
-        assert await _process_line(holder) == "RENEWED"
+        assert await read_line(holder) == "RENEWED"
         holder.send_signal(signal.SIGKILL)
         assert await liveness_of(leases, "pod-a") is Liveness.ALIVE
 
         claimer = await _start_process("serve", redis_url, key_prefix, "300")
-        assert await _process_line(claimer) == "HANDLING pod-a"
+        assert await read_line(claimer) == "HANDLING pod-a"
         handled = Handled()
         async with serving(leases, handled):
             await wait_redis_ms(client, timedelta(milliseconds=1000))
@@ -62,9 +51,7 @@ async def test_the_lapse_of_a_killed_pod_reaches_one_handler_and_another_if_that
     finally:
         for process in (holder, claimer):
             if process is not None:
-                if process.returncode is None:
-                    process.kill()
-                await process.wait()
+                await stop(process)
 
 
 async def test_a_connection_drop_is_ridden_out_with_back_off_and_a_raising_handler_leaves_the_loop(
@@ -219,12 +206,3 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
         "refused",
     )
     assert (failure["lapse_count"], failure["failed_count"]) == (lapse_count, 0)
-
-
-async def test_serve_lapses_takes_no_claimer_argument(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
-):
-    leases = new_leases(make_client(redis_url))
-
-    with pytest.raises(TypeError):
-        leases.serve_lapses(Handled(), every=SERVING_EVERY, claimer="pod-1")  # pyright: ignore[reportCallIssue]

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Literal
@@ -104,12 +105,19 @@ def test_aged_epoch_unpacks_into_the_key_and_value_of_a_set():
     [
         pytest.param(timedelta(0), id="zero"),
         pytest.param(timedelta(seconds=-1), id="negative"),
-        pytest.param(1.5, id="not-a-timedelta"),
     ],
 )
-def test_a_ran_for_that_is_no_positive_timedelta_raises_value_error_naming_it(ran_for: object):
+def test_a_ran_for_that_is_no_positive_timedelta_raises_value_error_naming_it(ran_for: timedelta):
     with pytest.raises(ValueError, match="ran_for"):
-        aged_epoch(key_prefix="app", ran_for=ran_for)  # type: ignore[arg-type]
+        aged_epoch(key_prefix="app", ran_for=ran_for)
+
+
+@pytest.mark.parametrize("configured", [pytest.param("1.5", id="ran-for-read-as-a-number")])
+def test_a_ran_for_read_from_configuration_that_is_no_timedelta_raises_value_error_naming_it(
+    configured: str,
+):
+    with pytest.raises(ValueError, match="ran_for"):
+        aged_epoch(key_prefix="app", ran_for=json.loads(configured))
 
 
 def test_the_root_export_contract_lists_the_testing_helpers():

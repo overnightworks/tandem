@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
@@ -268,13 +269,34 @@ async def test_an_on_failed_that_raises_is_raised_out_of_the_exit(wake: WakeBack
             await _publish_and_await_failure(channel, handlers)
 
 
-@pytest.mark.parametrize("ready_within", [timedelta(0), timedelta(seconds=-1), 10, 10.0])
+@pytest.mark.parametrize("ready_within", [timedelta(0), timedelta(seconds=-1)])
 async def test_a_ready_within_that_is_no_positive_timedelta_is_refused_naming_the_argument(
-    ready_within: object, wake: WakeBackend
+    ready_within: timedelta, wake: WakeBackend
 ):
     """Spec: WAKE-10, TESTING-3."""
     handlers = Handlers()
-    following = handlers.following(wake.new_channel(), ready_within=ready_within)  # type: ignore[arg-type]
+    following = handlers.following(wake.new_channel(), ready_within=ready_within)
+
+    with pytest.raises(ValueError, match="ready_within"):
+        async with following:
+            pytest.fail("the entry returned although ready_within was refused")
+
+    assert handlers.calls == []
+
+
+@pytest.mark.parametrize(
+    "configured",
+    [
+        pytest.param("10", id="ready-within-read-as-a-number"),
+        pytest.param("10.0", id="ready-within-read-as-a-fraction"),
+    ],
+)
+async def test_a_ready_within_read_from_configuration_that_is_no_timedelta_is_refused(
+    configured: str, wake: WakeBackend
+):
+    """Spec: WAKE-10, TESTING-3."""
+    handlers = Handlers()
+    following = handlers.following(wake.new_channel(), ready_within=json.loads(configured))
 
     with pytest.raises(ValueError, match="ready_within"):
         async with following:
