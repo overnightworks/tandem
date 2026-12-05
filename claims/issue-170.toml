@@ -1,8 +1,0 @@
-claim_id = "deceaa7e7ff64106ab4498205d2e0a5e"
-agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
-role = "builder"
-base = "956b71f594c3bc90b8d74f8becbdf2c5ec863348"
-branch = "claude/issue-170-the-serving-loop-survives-a-failed-exten"
-scope = ["README.md", "docs/reference.md", "src/tandem/deadlines.py", "src/tandem/leases.py", "tests"]
-opened_commit = "d8e4cc92590ade8bcbd53a080f6a037985c5c63b"
-whole_reason = "One serving loop shared by deadlines and lapses, its sweep and their spec sentences; split, the shared loop's tests would prove half a behaviour."
