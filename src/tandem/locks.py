@@ -28,7 +28,8 @@ _PRELUDE = """
 local keys = {epoch = KEYS[1], expiry = KEYS[2], generation = KEYS[3]}
 local lasts_ms = tonumber(ARGV[1])
 local name = ARGV[2]
-local state = tandem.lock_state(keys, name, lasts_ms)
+local now_ms = tandem.now_ms()
+local state = tandem.lock_state(keys, name, lasts_ms, now_ms)
 
 local function held_by(generation)
   return state and state[1] == 'held' and state[2] == generation
@@ -45,7 +46,6 @@ def _key_names(keys: LockKeys) -> list[str]:
 _ACQUIRE = (
     _PRELUDE
     + """
-local now_ms = tandem.now_ms()
 local expired = redis.call('ZRANGEBYSCORE', keys.expiry, '-inf', now_ms, 'LIMIT', 0, ARGV[4])
 for _, gone in ipairs(expired) do
   redis.call('ZREM', keys.expiry, gone)
@@ -70,7 +70,7 @@ _EXTEND = (
 if not held_by(ARGV[3]) then
   return 0
 end
-redis.call('ZADD', keys.expiry, tandem.now_ms() + lasts_ms, name)
+redis.call('ZADD', keys.expiry, now_ms + lasts_ms, name)
 return 1
 """
 )
@@ -93,7 +93,7 @@ _STATE = (
     _PRELUDE
     + """
 if state and state[1] == 'held' then
-  return {'held', state[2], math.max(state[3] - tandem.now_ms(), 0)}
+  return {'held', state[2], state[3] - now_ms}
 end
 return state
 """

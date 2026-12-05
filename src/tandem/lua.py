@@ -68,8 +68,12 @@ end
 -- unknown until `lasts_ms` have passed since the epoch, which this call creates when absent.
 -- Returns {live_label, generation, expires_ms} while `holder`'s hold is live; {'unknown'} while it
 -- is absent and `lasts_ms` have not passed; else nil. The two public functions give the label.
-local function hold_state(live_label, keys, holder, lasts_ms)
-  local now_ms = tandem.now_ms()
+local function hold_state(live_label, keys, holder, lasts_ms, now_ms)
+  if now_ms == nil then
+    now_ms = tandem.now_ms()
+  else
+    now_ms = tonumber(now_ms)
+  end
   local settled = tandem.epoch_settled(keys.epoch, now_ms, lasts_ms)
   local expires_ms = redis.call('ZSCORE', keys.expiry, holder)
   if expires_ms and tonumber(expires_ms) > now_ms then
@@ -84,8 +88,10 @@ end
 -- {'held', generation, expires_ms} while a live lock holds `name`; {'unknown'} while it is absent
 -- and `lasts_ms` have not passed since the epoch, which this call creates when absent; else nil.
 -- `if tandem.lock_state(...) then` therefore refuses unless the lock is free and settled.
-function tandem.lock_state(keys, name, lasts_ms)
-  return hold_state('held', keys, name, lasts_ms)
+-- `now_ms` is optional and defaults to `tandem.now_ms()`, so a script can share one `TIME`
+-- snapshot across `lock_state` and its own writes.
+function tandem.lock_state(keys, name, lasts_ms, now_ms)
+  return hold_state('held', keys, name, lasts_ms, now_ms)
 end
 
 -- {'live', generation, expires_ms} while `holder`'s lease is live; {'unknown'} while it is absent

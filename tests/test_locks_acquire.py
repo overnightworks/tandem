@@ -2,13 +2,17 @@ import asyncio
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 
-from tandem import Liveness, Locks, LockState
+from tandem import LUA_KIT, Liveness, Locks, LockState
 from tandem.keys import lock_keys
 from tandem.spans import milliseconds
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.locks import FAMILY, expiry_of, wipe
+from tests.support.proxy import TcpProxy
 from tests.support.waiting import until
 
 LASTS = timedelta(milliseconds=300)
@@ -164,3 +168,86 @@ async def test_later_acquires_shrink_the_structures_of_names_that_expired_unacqu
     remaining = await observer.zcard(keys.expiry)
     assert remaining < 100
     assert await observer.hlen(keys.generation) == remaining
+
+
+def _with_ticking_clock(client: Redis, monkeypatch: pytest.MonkeyPatch, start_ms: int) -> None:
+    """Advance `tandem.now_ms()` by 1 ms on each call inside a Lua run.
+
+    When the target lock already has an expiry, the run starts 1 ms before it so a second
+    `tandem.now_ms()` call crosses the expiry boundary; otherwise it starts at `start_ms`.
+    """
+    register = client.register_script
+    ticking = (
+        "\nlocal _tick = 0\n"
+        "local _base = nil\n"
+        "function tandem.now_ms()\n"
+        "  if _base == nil then\n"
+        "    local expiry = redis.call('ZSCORE', KEYS[2], ARGV[2])\n"
+        f"    _base = expiry and (tonumber(expiry) - 1) or {start_ms}\n"
+        "  end\n"
+        "  local current = _base + _tick\n"
+        "  _tick = _tick + 1\n"
+        "  return current\n"
+        "end\n"
+    )
+
+    def register_with_clock(script: str | bytes) -> object:
+        assert isinstance(script, str)
+        assert script.startswith(LUA_KIT)
+        return register(LUA_KIT + ticking + script.removeprefix(LUA_KIT))
+
+    monkeypatch.setattr(client, "register_script", register_with_clock)
+
+
+async def test_a_replayed_acquire_uses_one_clock_snapshot_and_keeps_the_lock_it_returns(
+    proxy: TcpProxy,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_locks: Callable[..., Locks],
+    observer: Redis,
+    key_prefix: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Spec: LOCK-3, LOCK-10."""
+    retrying = make_client(proxy.url, retry=Retry(NoBackoff(), 3), socket_timeout=0.3)
+    _with_ticking_clock(retrying, monkeypatch, await redis_ms(observer))
+    proxy_pod = new_locks(retrying)
+    assert await proxy_pod.acquire("warm-up") is not None
+    proxy.drop_replies_of_open_connections()
+
+    generation = await proxy_pod.acquire("gpu-0")
+
+    assert generation is not None
+    other_pod = new_locks(make_client(redis_url))
+    assert await other_pod.acquire("gpu-0") is None
+    assert (await other_pod.state("gpu-0")).generation == generation
+    assert await observer.hget(lock_keys(key_prefix, FAMILY).generation, "gpu-0") == generation
+
+
+async def test_acquire_extend_and_state_share_one_clock_snapshot_with_the_liveness_check(
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_locks: Callable[..., Locks],
+    observer: Redis,
+    key_prefix: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Spec: LOCK-3, LOCK-5, LOCK-8."""
+    holder = new_locks(make_client(redis_url))
+    generation = await holder.acquire("gpu-0")
+    assert generation is not None
+    expiry = await expiry_of(observer, key_prefix, "gpu-0")
+
+    ticking = make_client(redis_url)
+    _with_ticking_clock(ticking, monkeypatch, int(expiry))
+    ticking_locks = new_locks(ticking)
+
+    assert await ticking_locks.acquire("gpu-0") is None
+    assert await expiry_of(observer, key_prefix, "gpu-0") == expiry
+    assert await ticking_locks.state("gpu-0") == LockState(
+        Liveness.ALIVE, generation, timedelta(milliseconds=1)
+    )
+    assert await ticking_locks.extend("gpu-0", generation) is True
+    assert await expiry_of(observer, key_prefix, "gpu-0") == (
+        expiry - 1 + milliseconds(ticking_locks.lasts)
+    )
