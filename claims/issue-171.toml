@@ -1,8 +1,0 @@
-claim_id = "e84a08cb74114729b6c21484d547c78f"
-agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
-role = "builder"
-base = "956b71f594c3bc90b8d74f8becbdf2c5ec863348"
-branch = "claude/issue-171-tandem-milliseconds-is-public"
-scope = ["docs/reference.md", "src/tandem/__init__.py", "tests"]
-opened_commit = "b7a246e4e8000731456361362d64100a5f225c45"
-whole_reason = "One public name, its reference entry and its test; the tests directory because the proving module is the builder's to place."
