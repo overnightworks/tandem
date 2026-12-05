@@ -1,0 +1,8 @@
+claim_id = "dc89c3cc593e4a06a3b0417265048d7c"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "837c04d0e104d393266e93b597db50c3ac90798b"
+branch = "claude/issue-174-held-ends-at-a-long-partition"
+scope = ["docs/ARCHITECTURE.md", "docs/reference.md", "src/tandem/locks.py", "tests"]
+opened_commit = "58f698c013b969a5b03caf79ad6ce4524d5a5989"
+whole_reason = "One keeper deadline in held, its spec sentences and its outage proofs; split, the deadline would ship without the sentences that bound it."
