@@ -155,7 +155,7 @@ and the ruling is recorded in this section; the process is marketplace's
   `acquire` of an app with no epoch yet returns None for `lasts`. What this needs of Redis is stated in the
   [architecture](docs/ARCHITECTURE.md#6-constraints-and-reasons). A step of Redis's clock moves every expiry.
 - A lapse or a due key whose handler always raises returns to a worker every `claim_for`; a lease family
-  needs one pod running `serve_lapses` (duty 12 of the reference), or its lapse queue grows.
+  needs one pod running `serve_lapses` (duty 8 of the reference), or its lapse queue grows.
 - A paused holder lapses after `lasts`; its stale effects are refused only by the host's own fence.
 - A lock has no forced release and no holder label: its host keeps who holds it in its own store.
 - A slot has no renewal and no count to read: a hold that must outlast `lasts` is a lease or a lock.

@@ -259,7 +259,12 @@ Decided by the head.
 - LOCK-13: `every` is a positive `timedelta` below `lasts`, or the call raises `ValueError` naming `every`.
 - LOCK-14: A False from the first extension raises `LockLost` and a `StoreError` raises out of the entry; the block does not run and nothing is released, so a generation that a raised entry leaves runs out after `lasts` (LOCK-7).
 - LOCK-15: A failed later extension, an outage or a refusal, is retried after `every` and never ends the block; a run of failed extensions, counted per block, is logged once and its recovery too (LOG-33).
-- LOCK-16: The first later extension that returns False is the loss (LOG-34): extending stops and the exit releases nothing. With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope inside the block can absorb one; the exit withdraws each cancel it delivered and, when they ended the block, raises `LockLost` instead of `CancelledError`, as `asyncio.timeout` raises `TimeoutError`. A block that ended first exits as it ended, and the host's own cancellation still propagates. Entry and exit must then run in one task, or the exit raises `RuntimeError` once it has stopped the keeper and released the lock unless it was lost. With `cancel_on_loss=False` the keeper touches no task: the block runs on, told only by the line, and fences its work itself (duty 8); entry and exit may run in different tasks.
+- LOCK-16: The first later extension that returns False is the loss (LOG-34): extending stops and the exit releases nothing.
+- LOCK-18: With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope inside the block can absorb one.
+- LOCK-19: The exit withdraws each cancel it delivered and, when they ended the block, raises `LockLost` instead of `CancelledError`, as `asyncio.timeout` raises `TimeoutError`.
+- LOCK-20: A block that ended first exits as it ended, and the host's own cancellation still propagates.
+- LOCK-21: Entry and exit must then run in one task, or the exit raises `RuntimeError` once it has stopped the keeper and released the lock unless it was lost.
+- LOCK-22: With `cancel_on_loss=False` the keeper touches no task: the block runs on, told only by the line, and fences its work itself (duty 9); entry and exit may run in different tasks.
 - LOCK-17: At exit an extension in flight completes, then the lock is released unless it was lost, shielded from cancellation: a cancellation that arrives during either step is held until both end, then propagates.
 
 ### `await locks.state(name)`
@@ -320,7 +325,7 @@ What `kept` yields.
 
 ### `LockLost`
 
-The exception of `held`, with no fields: its lock is not the block's any more, at the entry or at the exit of a block that a loss cancelled (LOCK-14, LOCK-16).
+The exception of `held`, with no fields: its lock is not the block's any more, at the entry or at the exit of a block that a loss cancelled (LOCK-14, LOCK-19).
 
 ### `LeaseState(liveness, generation, remaining)`
 
@@ -581,7 +586,7 @@ Ruled by the operator.
   during the release leaves `lock_release.ended` at info with outcome `cancelled`.
 - LOG-20: A refusal that reaches the host as `StoreError` out of the entry of `following` writes no line:
   the host's layer logs it.
-- LOG-21: A holder is an id (see duty 11), so `holder_id` is the holder string.
+- LOG-21: A holder is an id (see duty 12), so `holder_id` is the holder string.
 - LOG-22: No line carries a generation, a lock's name, a lapse's
   key, a deadline key, a claim token, a wake payload, a traceparent or the text of a `StoreError`.
 - LOG-23: A lapse or a due key is delivered at least once, so a replay writes a second `lapse_handling.ended` or `deadline_handling.ended`; a claim lost before its turn writes none.
@@ -655,25 +660,25 @@ Twelve duties remain: one for the wake, two for deadlines, five for leases, thre
    `on_resync` and at its periodic idempotent reconcile, and reads GONE as the signal that nobody renews. The
    limits are those of duty 3: a `FLUSHALL` on an open subscription and a host without a wake channel are
    repaired only by the reconcile period.
-8. **Fence the work under a lock with its generation, because a lock can be lost under its holder:** `held` stops
+8. **Run `serve_lapses` on at least one pod of every lease family, because it is the family's sweeper.**
+   `serve_lapses` sweeps the expired leases into the lapse queue and hands each lapse to a handler. Without it
+   expired holders stay in the family's keys and its lapse queue grows; a host that does nothing on a lapse
+   runs it with a `handle` that does nothing.
+9. **Fence the work under a lock with its generation, because a lock can be lost under its holder:** `held` stops
    the block at a loss, or only tells a block that fences itself; a host that calls `extend` itself stops at its
    first `False` (LOCK-10, LOCK-11); work that went on after the loss is refused by the host's own store.
-9. **Extend before `lasts` run out, with one `lasts` per family kept once in configuration every pod reads,
+10. **Extend before `lasts` run out, with one `lasts` per family kept once in configuration every pod reads,
    because only the holder knows it still works.** `held` does it every `every`. A holder whose event loop
    stalls past `lasts` loses its lock to the next `acquire`. Every write stamps its end as Redis time plus the writing pod's span, and every pod reads
    that stored end, so a live lease, lock or claim reads alike on every pod. The reading pod's own `lasts` decides only how
    long it reads an absent lock as UNKNOWN after a Redis restart (`tandem.epoch_settled`; LOCK-4, LOCK-8),
    so a pod with a shorter `lasts` may read a lost lock free early by at most the difference, under the
-   host's fence (duty 8).
-10. **Read a lock the host's own script depends on with `tandem.lock_state`, never with `locks.state`, because
+   host's fence (duty 9).
+11. **Read a lock the host's own script depends on with `tandem.lock_state`, never with `locks.state`, because
     that script is the host's own atomic step.** `locks.state` and the script that acts on it are two steps; a
     host that must refuse or write atomically with the lock calls `tandem.lock_state` inside that script. When
     it reserves by `acquire` and then reads its own state again, it releases the lock if that state says
     another claim came first.
-11. **A holder is an id, never a name, an e-mail address or content, because the host decides what it
+12. **A holder is an id, never a name, an e-mail address or content, because the host decides what it
     names.** tandem writes the holder as `holder_id` in its lines, so a holder that names a person puts that
     person in the log.
-12. **Run `serve_lapses` on at least one pod of every lease family, because it is the family's sweeper.**
-    `serve_lapses` sweeps the expired leases into the lapse queue and hands each lapse to a handler. Without it
-    expired holders stay in the family's keys and its lapse queue grows; a host that does nothing on a lapse
-    runs it with a `handle` that does nothing.
