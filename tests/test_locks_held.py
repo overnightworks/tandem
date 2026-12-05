@@ -373,38 +373,31 @@ async def test_a_background_extension_that_worked_moves_the_deadline_to_its_own_
     assert seconds >= (EVERY + LASTS).total_seconds()
 
 
-async def test_an_extension_that_hangs_is_cut_off_at_the_deadline_and_the_lock_is_lost(
-    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogLines
+@pytest.mark.parametrize(
+    "replies",
+    [False, True],
+    ids=["a-request-that-hangs", "a-reply-that-stalls-after-redis-applied-it"],
+)
+async def test_an_extension_that_stalls_is_cut_off_at_the_deadline_and_the_lock_is_lost(
+    replies: bool,
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    new_locks: Callable[..., Locks],
+    log_lines: LogLines,
 ):
     """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-37."""
     locks = new_locks(proxied_client, lasts=LASTS)
     generation = await _acquired(locks)
 
     async def stall() -> None:
-        proxy.stall()
+        proxy.stall(replies=replies)
 
-    seconds = await _lost_at_the_run_out(locks, generation, _NEAR_LASTS, stall)
+    seconds = await _lost_at_the_run_out(locks, generation, EVERY, stall)
 
-    await within(proxy.requests_stalled())  # the call was in flight when the deadline cut it off
+    # the call was in flight when the deadline cut it off
+    await within(proxy.replies_stalled() if replies else proxy.requests_stalled())
     assert seconds >= LASTS.total_seconds()
     assert not log_lines.of("lock_keeping.ended", _LOGGER)
-    _assert_lost_once_and_nothing_released(log_lines, generation)
-
-
-async def test_a_reply_that_stalls_after_redis_applied_the_extension_loses_the_lock_all_the_same(
-    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogLines
-):
-    """Spec: LOCK-15, LOCK-16, LOG-34."""
-    locks = new_locks(proxied_client, lasts=LASTS)
-    generation = await _acquired(locks)
-
-    async def stall_replies() -> None:
-        proxy.stall(replies=True)
-
-    seconds = await _lost_at_the_run_out(locks, generation, _NEAR_LASTS, stall_replies)
-
-    await within(proxy.replies_stalled())  # Redis answered the extension: it applied it
-    assert seconds >= LASTS.total_seconds()
     _assert_lost_once_and_nothing_released(log_lines, generation)
 
 
