@@ -600,7 +600,7 @@ async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_i
     """Spec: DEADLINE-21, DEADLINE-29, DEADLINE-30, LEASE-16, LEASE-25, LEASE-26, LOG-28."""
     client = make_client(redis_url)
     names = ["item-1", "item-2"]
-    structure = entry.plain(proxied_client)
+    structure = entry.plain(proxied_client, claim_for=LONG_CLAIM_FOR)
     await entry.make_batch(client, structure, names)
     held = entry.handler(hold=True)
 
@@ -608,9 +608,11 @@ async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_i
         await held.received()
         batch_tokens = set((await observer.hgetall(entry.claim_key)).values())
         proxy.cut()
-        await elapsed(2 * CLAIM_FOR.total_seconds())
+        await elapsed(2 * LONG_CLAIM_FOR.total_seconds())
         proxy.restore()
-        await elapsed(2 * extension_interval(CLAIM_FOR))
+        # Both claims are refused once the next tick reaches the store again: no request follows
+        # to wait for, so the margin is two extension intervals of a long claim.
+        await elapsed(2 * extension_interval(LONG_CLAIM_FOR))
         held.release()
         await held.received(2)
         lines = await log_lines.await_of(entry.handling_event, entry.logger, count=2)
