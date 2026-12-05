@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 
 import pytest
-from fakeredis import FakeAsyncRedis
+from fakeredis import FakeAsyncRedis, FakeServer
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
@@ -167,7 +167,7 @@ return {ticked, first_ms, tandem.now_ms()}
 async def test_now_ms_is_one_instant_in_a_run_on_a_server_whose_time_ticks_within_a_script():
     """Spec: LUA-1. Runs on fakeredis, whose TIME ticks within a script; Redis 7.2 and later
     freeze it, so there the assertion holds without a tick."""
-    async with FakeAsyncRedis() as client:
+    async with FakeAsyncRedis(server=FakeServer()) as client:
         reply = await Script(client, _NOW_MS_ACROSS_A_TICK).run([], [200_000])
 
     assert isinstance(reply, list)
