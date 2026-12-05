@@ -12,11 +12,11 @@ from redis.asyncio import Redis
 from tandem import Liveness, LockLost, Locks, StoreError
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS, RIDE_OUT_LASTS
-from tests.support.locks import FAMILY, wipe
+from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.store_failures import StoreFailure
-from tests.support.waiting import BOUND_SECONDS, elapsed, within
+from tests.support.waiting import BOUND_SECONDS, elapsed, until, within
 
 _LOGGER = "tandem.locks"
 
@@ -344,6 +344,33 @@ async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_th
     ] * len(failures)
     assert len(failures) == min(1, await store_failure.failures())  # the first failure, no recovery
     _assert_lost_once_and_nothing_released(log_lines, generation)
+
+
+async def test_a_background_extension_that_worked_moves_the_deadline_to_its_own_start(
+    store_failure: StoreFailure,
+    new_locks: Callable[..., Locks],
+    observer: Redis,
+    key_prefix: str,
+):
+    """Spec: LOCK-15, LOCK-16."""
+    locks = new_locks(store_failure.client, lasts=LASTS)
+    generation = await _acquired(locks)
+
+    async def fail_after_a_background_extension_worked() -> None:
+        entry_expiry = await expiry_of(observer, key_prefix, LOCK_NAME)
+
+        async def moved() -> bool:
+            return await expiry_of(observer, key_prefix, LOCK_NAME) > entry_expiry
+
+        await until(moved)
+        await store_failure.begin()
+
+    seconds = await _lost_at_the_run_out(
+        locks, generation, EVERY, fail_after_a_background_extension_worked
+    )
+
+    # the keeper's first call starts no earlier than `every` after the entry
+    assert seconds >= (EVERY + LASTS).total_seconds()
 
 
 async def test_an_extension_that_hangs_is_cut_off_at_the_deadline_and_the_lock_is_lost(
