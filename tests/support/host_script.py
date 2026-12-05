@@ -2,8 +2,7 @@
 
 from redis.asyncio import Redis
 
-from tandem import Leases, Locks, Script
-from tandem.spans import milliseconds
+from tandem import Leases, Locks, Script, milliseconds
 
 
 class HostScript:
