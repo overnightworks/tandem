@@ -118,6 +118,15 @@ class TcpProxy:
         """Wait until a request waits at the stall."""
         await self._stalled_at_least_one(Mode.STALL)
 
+    async def requests_passed(self, count: int) -> None:
+        """Hold each of the next `count` requests at the stall and let it through before holding
+        the next. A sender that awaits every reply before its next request has by then received
+        the replies of all the requests before the last one."""
+        for _ in range(count):
+            self.stall()
+            await self.requests_stalled()
+            self.restore()
+
     async def replies_stalled(self) -> None:
         """Wait until a reply waits at the stall."""
         await self._stalled_at_least_one(Mode.STALL_REPLIES)

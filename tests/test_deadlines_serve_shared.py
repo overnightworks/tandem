@@ -628,6 +628,8 @@ async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_i
 
 async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not_failed(
     entry: ServingEntry,
+    proxy: TcpProxy,
+    proxied_client: Redis,
     redis_url: str,
     make_client: Callable[..., Redis],
     observer: Redis,
@@ -635,7 +637,7 @@ async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not
 ):
     """Spec: DEADLINE-30, LEASE-26, LOG-37, LOG-29, LOG-11, LOG-23."""
     client = make_client(redis_url)
-    structure = entry.plain(make_client(redis_url))
+    structure = entry.plain(proxied_client)
     await entry.make_batch(client, structure, ("item-1", "item-2"))
     held = entry.handler(hold=True)
 
@@ -645,7 +647,9 @@ async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not
         # What a `cancel` of the waiting key leaves: no token and no expiry for the claim to find.
         await observer.hdel(entry.claim_key, waiting)
         await observer.zrem(entry.claimed_key, waiting)
-        await elapsed(1.5 * extension_interval(CLAIM_FOR))
+        # Two extensions follow in the tick that finds the waiting claim gone, and the next tick's
+        # request waits for the last of their replies: the third request proves it was processed.
+        await proxy.requests_passed(3)
         held.release()
         (round_line,) = await log_lines.await_of(entry.round_event, entry.logger)
 
