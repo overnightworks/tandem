@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 import pytest
 from redis.asyncio import Redis
@@ -6,7 +7,16 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 
-from tandem import LUA_KIT, Deadlines, Script, StoreError, Wake, WakeChannel, wake_channel
+from tandem import (
+    LUA_KIT,
+    Deadlines,
+    Script,
+    StoreError,
+    Wake,
+    WakeChannel,
+    milliseconds,
+    wake_channel,
+)
 from tests.support.deadlines import KEYS_OF_THE_SCRIPT, key_names, redis_ms, state_of
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
@@ -145,6 +155,19 @@ async def test_now_ms_is_the_redis_clock_in_milliseconds(
 
     assert isinstance(reported, int)
     assert before <= reported <= await redis_ms(client)
+
+
+@pytest.mark.parametrize(
+    ("span", "expected"),
+    [
+        pytest.param(timedelta(microseconds=1), 1, id="a-sub-millisecond-span-rounds-up"),
+        pytest.param(timedelta(milliseconds=1, microseconds=1), 2, id="a-fraction-rounds-up"),
+        pytest.param(timedelta(seconds=2), 2000, id="a-whole-span-is-exact"),
+    ],
+)
+def test_milliseconds_rounds_a_span_up_to_whole_milliseconds(span: timedelta, expected: int):
+    """Spec: LUA-10."""
+    assert milliseconds(span) == expected
 
 
 async def test_a_script_that_fails_after_a_write_keeps_the_write(
