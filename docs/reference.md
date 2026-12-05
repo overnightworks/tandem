@@ -349,7 +349,7 @@ Lua that defines the table `tandem`; `Script` prepends it. `keys` of the deadlin
 
 Decided by the head.
 
-- LUA-10: The `timedelta` span in whole milliseconds, rounded up, as an `int`: the form every `*_ms` argument of `LUA_KIT` takes. A span below one millisecond gives 1.
+- LUA-10: The `timedelta` span in whole milliseconds, rounded up, as an `int`: the form every `*_ms` argument of `LUA_KIT` takes. A positive span below one millisecond gives 1.
 
 ### `tandem.now_ms()`
 
