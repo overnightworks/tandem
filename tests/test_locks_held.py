@@ -301,12 +301,16 @@ async def _lost_at_the_run_out(
 ) -> float:
     """Hold the lock, begin the trouble inside the block, and return the seconds from the entry
     until `LockLost` ended the block: no extension succeeds once `begin_trouble` has run."""
-    loop = asyncio.get_running_loop()
-    entered_at = loop.time()
-    with pytest.raises(LockLost):
+
+    async def hold_through_the_trouble() -> None:
         async with locks.held(LOCK_NAME, generation, every=every):
             await begin_trouble()
             await _never()
+
+    loop = asyncio.get_running_loop()
+    entered_at = loop.time()
+    with pytest.raises(LockLost):
+        await hold_through_the_trouble()
     return loop.time() - entered_at
 
 
