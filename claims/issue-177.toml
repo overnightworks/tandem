@@ -1,0 +1,7 @@
+claim_id = "885269fd05c44d968374f979edc15187"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "f13e99fd61a1b712e78ea1719d34709bc12d8e9e"
+branch = "claude/issue-177-tandem-0-19-0"
+scope = ["src/tandem/__init__.py"]
+opened_commit = "72e1014f07323369de1f83f0cfeb40c9b9acc68d"
