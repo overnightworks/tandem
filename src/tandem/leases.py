@@ -192,12 +192,12 @@ class _LapseLines:
         return {"lapse_count": claimed, "failed_count": failed}
 
     def round_timer(self) -> StepTimer:
-        timer = _family_step_timer("lapse_round.ended", self._family)
-        timer.add(**self.round_counts(0, 0))
-        return timer
+        return StepTimer(
+            "lapse_round.ended", logger, **_family_fields(self._family), **self.round_counts(0, 0)
+        )
 
     def handling_timer(self, fields: Mapping[str, str]) -> StepTimer:
-        return _step_timer("lapse_handling.ended", fields)
+        return StepTimer("lapse_handling.ended", logger, **fields)
 
     def handler_failed(self, fields: Mapping[str, str], error: Exception) -> None:
         logger.error(
@@ -215,18 +215,8 @@ def _lease_fields(family: str, holder: str) -> dict[str, str]:
     return {**_family_fields(family), "holder_id": holder}
 
 
-def _step_timer(event: str, fields: Mapping[str, str]) -> StepTimer:
-    timer = StepTimer(event, logger)
-    timer.add(**fields)
-    return timer
-
-
-def _family_step_timer(event: str, family: str) -> StepTimer:
-    return _step_timer(event, _family_fields(family))
-
-
 def _lease_step_timer(event: str, family: str, holder: str) -> StepTimer:
-    return _step_timer(event, _lease_fields(family, holder))
+    return StepTimer(event, logger, **_lease_fields(family, holder))
 
 
 @dataclass
@@ -307,7 +297,7 @@ class Leases:
         A holder is ALIVE with its generation and the time left, GONE, or UNKNOWN right after a
         Redis restart. A generation lets `end` the lease: an app keeps it to itself.
         """
-        async with _family_step_timer("lease_state_read.ended", self._family):
+        async with StepTimer("lease_state_read.ended", logger, **_family_fields(self._family)):
             if not holders:
                 return {}
             names = list(holders)
@@ -319,7 +309,7 @@ class Leases:
 
     async def live(self) -> Roster:
         """Every live holder, with whether the roster is complete (`settled`), in one read."""
-        async with _family_step_timer("lease_roster_read.ended", self._family):
+        async with StepTimer("lease_roster_read.ended", logger, **_family_fields(self._family)):
             reply = cast(list[object], await self._scripts.run(_LIVE))
         return Roster(
             holders=frozenset(self._scripts.text(holder) for holder in reply[1:]),

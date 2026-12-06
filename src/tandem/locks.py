@@ -361,6 +361,4 @@ class Locks:
         return {"lock_family": self._family}
 
     def _step(self, event: str) -> StepTimer:
-        timer = StepTimer(event, logger)
-        timer.add(**self._fields())
-        return timer
+        return StepTimer(event, logger, **self._fields())
