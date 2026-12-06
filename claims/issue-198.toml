@@ -1,8 +1,0 @@
-claim_id = "69039bc70c924c36bcd67e6b606094a3"
-agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
-role = "builder"
-base = "b37ed1cc63619d7d8d26bb5638dbd102c65cc305"
-branch = "claude/issue-198-tests-read-log-lines-through-logline-tes"
-scope = [".github/workflows/ci.yml", "README.md", "pyproject.toml", "tests", "tests/support/logs.py", "uv.lock"]
-opened_commit = "27f2221051708cd2e0b99440415a1375396d9adb"
-whole_reason = "Every test module that reads log lines moves to logline.testing in one change, with the pin that brings it."
