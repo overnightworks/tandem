@@ -1,0 +1,8 @@
+claim_id = "36928a1ffa674c5aa74fe1b02dafca5e"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "2ab9a4e989636bbefdb6c876bbe096840d47a420"
+branch = "claude/issue-204-the-package-root-stops-loading-the-test"
+scope = [".importlinter", "AGENTS.md", "docs/ARCHITECTURE.md", "src/tandem/__init__.py", "tests/test_testing_settle_epoch.py"]
+opened_commit = "84606887bbcef43c4f4e8a2dda5b26bcbc7bf632"
+whole_reason = "The root re-export, its test, the import contract that replaces it and the two documents naming the layer and the public names are one boundary change."
