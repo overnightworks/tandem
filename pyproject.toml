@@ -15,7 +15,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "overnightworks-logline>=0.4.0,<2",
+    "overnightworks-logline>=1.17.0,<2",
     "redis>=5.3,!=8.0.1,!=8.1.*,<9",
 ]
 
