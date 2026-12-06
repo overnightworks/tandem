@@ -8,21 +8,86 @@ the [README](../README.md) and the [reference](reference.md).
 
 ```mermaid
 flowchart LR
-    subgraph podA["Pod A of the host app"]
-        hostA["Host code"] -- "publish(address)" --> tandemA["tandem<br/>WakeChannel"]
+    subgraph podA["Host process / Pod A"]
+        hostA["Host app code"]
+        tandemA["tandem (WakeChannel, Deadlines, Leases, Locks, Slots, Script)"]
+        loglineA["logline (StepTimer, unit_trace, stdlib logging)"]
+        hostA -- "API calls and host client" --> tandemA
+        tandemA -- "events and trace spans" --> loglineA
     end
-    subgraph podB["Pod B of the host app"]
-        tandemB["tandem<br/>WakeChannel"] -- "on_resync, on_wake" --> hostB["Host code"]
+    subgraph podB["Host process / Pod B"]
+        tandemB["tandem (following, serve_due, serve_lapses, held, kept)"]
+        hostB["Host app code"]
+        tandemB -- "callbacks and handoffs" --> hostB
     end
-    tandemA -- "PUBLISH" --> redis[("Redis<br/>one channel per key prefix")]
-    redis -- "message, subscribe confirmation" --> tandemB
+    redis[("Shared Redis (PUB/SUB, Lua scripts via LUA_KIT, TIME clock)")]
+    tandemA -- "PUBLISH and EVALSHA" --> redis
+    redis -- "SUBSCRIBE messages and replies" --> tandemB
+    tandemB -- "SUBSCRIBE and EVALSHA" --> redis
 ```
+
+*System context: how host pods use `tandem` against shared Redis and `logline` telemetry (derived from `pyproject.toml`, `src/tandem/__init__.py`, and `.importlinter`).*
 
 Outside: the host, which owns its state, its Redis client (pool, retry, timeouts) and what an address means,
 and Redis, which keeps no wake. tandem imports only `redis` and `logline`; an import contract keeps test
 tools out of it.
 
 ## 2. Building Block View
+
+```mermaid
+flowchart TD
+    subgraph L1["Top primitives (independent peers)"]
+        locks["locks"]
+        leases["leases"]
+    end
+
+    subgraph L2["Core primitives and test helpers"]
+        deadlines["deadlines"]
+        slots["slots"]
+        testing["testing"]
+    end
+
+    subgraph L3["Shared loops and wake"]
+        keeping["keeping"]
+        wake["wake"]
+    end
+
+    subgraph L4["Lua runner"]
+        script["script"]
+    end
+
+    subgraph L5["Foundation"]
+        client["client"]
+        errors["errors"]
+        keys["keys"]
+        lua["lua"]
+        spans["spans"]
+    end
+
+    locks -. "independent" .- leases
+    locks -. "forbidden" .- deadlines
+
+    leases --> deadlines
+    locks --> keeping
+    locks --> script
+    leases --> keeping
+    leases --> script
+    deadlines --> keeping
+    deadlines --> script
+    slots --> script
+    testing --> wake
+
+    keeping --> errors
+    script --> client
+    script --> errors
+    script --> lua
+    wake --> client
+    wake --> errors
+    wake --> keys
+    wake --> spans
+```
+
+*Module layers and enforced import boundaries: all imports run strictly downward; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` (derived from `.importlinter` and `src/tandem/*.py`).*
 
 Module owners in `tandem`:
 

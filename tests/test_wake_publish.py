@@ -12,6 +12,7 @@ from tests.support.host import ScenarioHost
 from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import within
 
 
@@ -20,7 +21,7 @@ async def _publisher_through(
 ) -> WakeChannel:
     """A publisher whose connection is open and whose failures surface at once, as a timeout."""
     client = make_client(proxy.url, retry=Retry(NoBackoff(), 0), socket_timeout=0.3)
-    await client.ping()
+    await typed_redis(client).ping()
     return WakeChannel(client, key_prefix=key_prefix)
 
 
@@ -70,7 +71,7 @@ async def test_a_publish_whose_reply_is_lost_is_sent_again_under_the_clients_ret
 ):
     """Spec: WAKE-4."""
     retrying = make_client(proxy.url, retry=Retry(NoBackoff(), 3), socket_timeout=0.3)
-    await retrying.ping()
+    await typed_redis(retrying).ping()
     publisher = WakeChannel(retrying, key_prefix=key_prefix)
     async with Reader(WakeChannel(make_client(redis_url), key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
@@ -92,7 +93,7 @@ async def test_a_publish_whose_replies_are_all_lost_fails_once_the_clients_retry
 ):
     """Spec: WAKE-6, WAKE-7."""
     retrying = make_client(proxy.url, retry=Retry(NoBackoff(), 2), socket_timeout=0.3)
-    await retrying.ping()
+    await typed_redis(retrying).ping()
     publisher = WakeChannel(retrying, key_prefix=key_prefix)
     async with Reader(WakeChannel(make_client(redis_url), key_prefix=key_prefix)) as reader:
         await reader.next_resynced()

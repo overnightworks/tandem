@@ -5,6 +5,8 @@ import asyncio
 
 from redis.asyncio import Redis
 
+from tests.support.redis_client import typed_redis
+
 
 class NumberedPublisher:
     def __init__(self, client: Redis, channel: str) -> None:
@@ -26,7 +28,7 @@ class NumberedPublisher:
     async def _publish(self) -> None:
         number = 0
         while not self._stopped.is_set():
-            receivers = await self._client.publish(self._channel, f"0:{number}")
+            receivers = await typed_redis(self._client).publish(self._channel, f"0:{number}")
             self.sent.append((number, receivers))
             if receivers == 0:
                 self.zero_seen.set()

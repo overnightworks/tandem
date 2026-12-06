@@ -15,6 +15,7 @@ from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import typed_redis
 from tests.support.serving import CLAIM_FOR, FAMILY, LASTS, LapseEntry
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import within
@@ -84,7 +85,7 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
     async with serving(leases, running) as task:
         if denied_while_handling is not None:
             await running.received()
-            await observer.acl_setuser(
+            await typed_redis(observer).acl_setuser(
                 key_prefix, enabled=True, commands=[f"-{denied_while_handling}"]
             )
             running.release()
@@ -129,7 +130,8 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
         await renewer.renew(holder)
     await until_gone(renewer, holders[-1])
     handled = Handled()
-    await proxied_client.ping()  # a connection that is set up, so the stall holds no handshake
+    # Set up a connection so the stall holds no handshake.
+    await typed_redis(proxied_client).ping()
     proxy.stall(replies=True)
 
     async with serving(sweeping, handled):

@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import functools
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -326,7 +326,7 @@ class Leases:
         return self._kept(holder, checked_every(every, self._lasts))
 
     @contextlib.asynccontextmanager
-    async def _kept(self, holder: str, every: timedelta) -> AsyncIterator[Hold]:
+    async def _kept(self, holder: str, every: timedelta) -> AsyncGenerator[Hold]:
         hold = Hold(generation=(await self.renew(holder)).generation)
         stopping = asyncio.Event()
         renewer = asyncio.create_task(

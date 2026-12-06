@@ -3,10 +3,9 @@
 import asyncio
 import sys
 
-from redis.asyncio import Redis
-
 from tandem import Wake, WakeChannel
 from tests.support.child_process import report
+from tests.support.redis_client import redis_from_url
 from tests.support.waiting import BOUND
 
 
@@ -27,7 +26,7 @@ async def read(channel: WakeChannel) -> None:
 
 
 async def main(command: str, url: str, key_prefix: str, *address: str) -> None:
-    client = Redis.from_url(url)
+    client = redis_from_url(url)
     channel = WakeChannel(client, key_prefix=key_prefix)
     try:
         if command == "read":

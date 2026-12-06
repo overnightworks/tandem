@@ -9,6 +9,7 @@ from tandem import WakeChannel
 from tandem.keys import wake_channel
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import BOUND, until, within
 
 
@@ -29,10 +30,10 @@ async def _nothing_is_left(
     _no_task_is_left(tasks_before, proxy)
 
     async def subscribers_gone() -> bool:
-        return (await observer.pubsub_numsub(channel))[0][1] == 0
+        return (await typed_redis(observer).pubsub_numsub(channel))[0][1] == 0
 
     async def connections_gone() -> bool:
-        connections = await observer.client_list()
+        connections = await typed_redis(observer).client_list()
         return not any(connection["name"].startswith(key_prefix) for connection in connections)
 
     await until(subscribers_gone)

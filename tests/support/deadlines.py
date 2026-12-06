@@ -3,13 +3,14 @@ running serving loop with the handler it calls."""
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from datetime import timedelta
 from typing import Any, NoReturn, cast
 
 from redis.asyncio import Redis
 
 from tandem import Deadlines, Due, Script, StoreError
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import until, within
 
 TwoPods = tuple[Redis, Deadlines, Deadlines]
@@ -31,7 +32,7 @@ def store_error_behind_a_host_error() -> Exception:
 
 
 async def redis_ms(client: Redis) -> int:
-    seconds, microseconds = await client.time()
+    seconds, microseconds = await typed_redis(client).time()
     return int(seconds) * 1000 + int(microseconds) // 1000
 
 
@@ -126,7 +127,7 @@ class Handler[Item]:
 
 
 @contextlib.asynccontextmanager
-async def running(serve: Coroutine[Any, Any, NoReturn]) -> AsyncIterator[asyncio.Task[NoReturn]]:
+async def running(serve: Coroutine[Any, Any, NoReturn]) -> AsyncGenerator[asyncio.Task[NoReturn]]:
     """Run a serving loop as a task for the body of the block, then cancel it."""
     task = asyncio.create_task(serve)
     try:

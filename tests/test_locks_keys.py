@@ -72,11 +72,13 @@ def test_a_prefix_a_family_or_lasts_that_is_invalid_fails_at_construction_naming
     value: str | timedelta,
 ):
     """Spec: LOCK-1, SLOT-1."""
-    arguments = {"key_prefix": "skat", "family": "gpu", "lasts": timedelta(seconds=30)}
     client = make_client(redis_url)
+    key_prefix = value if argument == "key_prefix" and isinstance(value, str) else "skat"
+    family = value if argument == "family" and isinstance(value, str) else "gpu"
+    lasts = value if argument == "lasts" and isinstance(value, timedelta) else timedelta(seconds=30)
 
     with pytest.raises(ValueError, match=argument):
-        structure(client, **{**arguments, argument: value})
+        structure(client, key_prefix=key_prefix, family=family, lasts=lasts)
 
 
 @pytest.mark.parametrize("structure", [Locks, Slots], ids=["locks", "slots"])

@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from tandem import Leases, LeaseState, Liveness
 from tandem.keys import lease_keys
 from tests.support.leases import liveness_of, until_gone
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import within
 
 LASTS = timedelta(milliseconds=300)
@@ -90,12 +91,17 @@ async def test_a_lapsed_and_renewed_holder_reads_the_new_generation_and_the_old_
     assert await liveness_of(leases, "pod-a") is Liveness.ALIVE
 
 
-def _readable_at(tick: int, generations: Sequence[str]) -> set[tuple[Liveness, str | None]]:
+def _readable_at(tick: int, generations: Sequence[str]) -> frozenset[tuple[Liveness, str | None]]:
     if tick == 0:
-        return {(Liveness.GONE, None)}
+        return frozenset({(Liveness.GONE, None)})
     cycle, step = divmod(tick - 1, 4)
     gone, alive = (Liveness.GONE, None), (Liveness.ALIVE, generations[cycle])
-    return [{gone, alive}, {alive}, {alive, gone}, {gone}][step]
+    return [
+        frozenset({gone, alive}),
+        frozenset({alive}),
+        frozenset({alive, gone}),
+        frozenset({gone}),
+    ][step]
 
 
 async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generation_live_then(
@@ -149,9 +155,9 @@ async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generati
     await asyncio.gather(write(), *(read(reader) for reader in readers))
 
     for before, after, state in reads:
-        readable = set().union(
-            *(_readable_at(tick, generations) for tick in range(before, after + 1))
-        )
+        readable = {
+            pair for tick in range(before, after + 1) for pair in _readable_at(tick, generations)
+        }
         assert (state.liveness, state.generation) in readable
         assert (state.remaining is not None) is (state.liveness is Liveness.ALIVE)
 
@@ -171,7 +177,7 @@ async def test_many_holders_read_in_one_round_trip_each_by_its_own_liveness(
     await leases.end("ended", ended.generation)
     await leases.state(["alive"])  # loads the script, so the counted read is one command
     commands: list[object] = []
-    execute_command = client.execute_command
+    execute_command = typed_redis(client).execute_command
 
     async def counted(*arguments: object, **options: object) -> object:
         commands.append(arguments[0])

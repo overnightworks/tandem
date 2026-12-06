@@ -4,15 +4,14 @@ import asyncio
 import sys
 from datetime import timedelta
 
-from redis.asyncio import Redis
-
 from tandem import Locks
 from tests.support.child_process import report
 from tests.support.locks import FAMILY
+from tests.support.redis_client import redis_from_url
 
 
 async def main(url: str, key_prefix: str, name: str, lasts_milliseconds: str) -> None:
-    client = Redis.from_url(url)
+    client = redis_from_url(url)
     lasts = timedelta(milliseconds=int(lasts_milliseconds))
     locks = Locks(client, key_prefix=key_prefix, family=FAMILY, lasts=lasts)
     try:

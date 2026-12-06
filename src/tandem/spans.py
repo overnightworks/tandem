@@ -1,6 +1,7 @@
 """Spans: the checks and the Redis millisecond form of the `timedelta`s a host passes."""
 
 from datetime import timedelta
+from typing import cast
 
 _MILLISECOND = timedelta(milliseconds=1)
 
@@ -14,9 +15,10 @@ def checked_every(every: timedelta, lasts: timedelta) -> timedelta:
 
 def checked_span(value: timedelta, *, argument: str) -> timedelta:
     """Return `value` when it is a positive timedelta, else raise ValueError naming the argument."""
-    if not isinstance(value, timedelta) or value <= timedelta(0):
+    raw = cast(object, value)
+    if not isinstance(raw, timedelta) or raw <= timedelta(0):
         raise ValueError(f"{argument} must be a positive timedelta, got {value!r}")
-    return value
+    return raw
 
 
 def milliseconds(span: timedelta) -> int:

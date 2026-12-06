@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from typing import NoReturn
+from typing import NoReturn, cast
 
 import pytest
 from logline import Outcome, StepTimer
@@ -22,6 +22,8 @@ from tests.support.serving import (
     CLAIM_FOR,
     LONG_CLAIM_FOR,
     NAME,
+    DueEntry,
+    LapseEntry,
     ServingEntry,
     extension_interval,
 )
@@ -32,13 +34,16 @@ _HOST_LOGGER = "host.handler"
 
 
 @pytest.fixture(params=["due_entry", "lapse_entry"], ids=["serve_due", "serve_lapses"])
-def entry(request: pytest.FixtureRequest) -> ServingEntry:
-    return request.getfixturevalue(request.param)
+def entry(request: pytest.FixtureRequest) -> DueEntry | LapseEntry:
+    return cast(DueEntry | LapseEntry, request.getfixturevalue(request.param))
 
 
 @pytest.mark.parametrize("count", [1, 25])
-async def test_every_item_that_is_due_reaches_a_handler(
-    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis], count: int
+async def test_every_item_that_is_due_reaches_a_handler[Structure, Item](
+    entry: ServingEntry[Structure, Item],
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    count: int,
 ):
     """Spec: DEADLINE-21, LEASE-16."""
     client = make_client(redis_url)
@@ -53,9 +58,10 @@ async def test_every_item_that_is_due_reaches_a_handler(
     assert sorted(entry.name_of(item) for item in handler.items) == sorted(names)
 
 
-async def test_a_handler_that_runs_past_claim_for_keeps_its_item_from_others_and_done_follows(
-    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis]
-):
+async def test_a_handler_that_runs_past_claim_for_keeps_its_item_from_others_and_done_follows[
+    Structure,
+    Item,
+](entry: ServingEntry[Structure, Item], redis_url: str, make_client: Callable[..., Redis]):
     """Spec: DEADLINE-22, DEADLINE-23, LEASE-17, LEASE-18."""
     client = make_client(redis_url)
     first = entry.plain(client)
@@ -75,14 +81,15 @@ async def test_a_handler_that_runs_past_claim_for_keeps_its_item_from_others_and
     assert other.items == []
 
 
-async def test_a_handler_that_raises_leaves_the_loop_running_and_its_item_returns_after_claim_for(
-    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis]
-):
+async def test_a_handler_that_raises_leaves_the_loop_running_and_its_item_returns_after_claim_for[
+    Structure,
+    Item,
+](entry: ServingEntry[Structure, Item], redis_url: str, make_client: Callable[..., Redis]):
     """Spec: DEADLINE-23, LEASE-18."""
     await entry.make_due(make_client(redis_url))
     handler = entry.handler()
 
-    async def fails_once(item: object) -> None:
+    async def fails_once(item: Item) -> None:
         await handler(item)
         if len(handler.items) == 1:
             raise RuntimeError("the handler fails")
@@ -95,8 +102,11 @@ async def test_a_handler_that_raises_leaves_the_loop_running_and_its_item_return
     assert entry.due_of(first).claim != entry.due_of(second).claim
 
 
-async def test_a_short_outage_is_ridden_out_with_real_waits_and_the_item_is_handled_after_it(
-    entry: ServingEntry,
+async def test_a_short_outage_is_ridden_out_with_real_waits_and_the_item_is_handled_after_it[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     proxy: TcpProxy,
     proxied_client: Redis,
     redis_url: str,
@@ -113,8 +123,11 @@ async def test_a_short_outage_is_ridden_out_with_real_waits_and_the_item_is_hand
         await handler.received()
 
 
-async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_the_acl_is_restored(
-    entry: ServingEntry,
+async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_the_acl_is_restored[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     refused_store: StoreFailure,
     redis_url: str,
     make_client: Callable[..., Redis],
@@ -148,8 +161,11 @@ async def test_a_refusal_is_ridden_out_with_one_warning_and_one_recovery_once_th
     assert [line for line in rounds if "failed_run_count" in line] == [recovery]
 
 
-async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_its_failed_rounds(
-    entry: ServingEntry,
+async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_its_failed_rounds[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     proxy: TcpProxy,
     proxied_outage: StoreFailure,
     log_lines: LogStream,
@@ -177,8 +193,11 @@ async def test_a_whole_outage_writes_one_failed_line_and_one_recovery_counting_i
     assert len(log_lines.events(entry.round_event, logger=entry.logger)) == 2
 
 
-async def test_a_cancelled_back_off_writes_no_line_beyond_the_failed_round_before_it(
-    entry: ServingEntry,
+async def test_a_cancelled_back_off_writes_no_line_beyond_the_failed_round_before_it[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     proxy: TcpProxy,
     proxied_client: Redis,
     log_lines: LogStream,
@@ -199,8 +218,8 @@ async def test_a_cancelled_back_off_writes_no_line_beyond_the_failed_round_befor
     [(None, "info", Outcome.OK), (ValueError, "error", Outcome.FAILED)],
     ids=["a handler that returns is info and ok", "a handler that raises is error and failed"],
 )
-async def test_a_handling_writes_one_line_with_its_outcome_and_no_key_or_token(
-    entry: ServingEntry,
+async def test_a_handling_writes_one_line_with_its_outcome_and_no_key_or_token[Structure, Item](
+    entry: ServingEntry[Structure, Item],
     raised: type[Exception] | None,
     level: str,
     outcome: Outcome,
@@ -213,7 +232,7 @@ async def test_a_handling_writes_one_line_with_its_outcome_and_no_key_or_token(
     await entry.make_due(client)
     handler = entry.handler()
 
-    async def handle(item: object) -> None:
+    async def handle(item: Item) -> None:
         await handler(item)
         if raised is not None:
             raise raised("the handler fails")
@@ -264,8 +283,11 @@ def _host_error_raised_from_another() -> Exception:
         "a host error raised from another writes its traceback",
     ],
 )
-async def test_a_failed_handler_writes_its_traceback_on_its_own_line_unless_a_store_error_is_in_it(
-    entry: ServingEntry,
+async def test_a_failed_handler_writes_its_traceback_on_its_own_line_unless_a_store_error_is_in_it[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     failure: Callable[[], Exception],
     error_type: type[Exception],
     writes_traceback: bool,
@@ -277,7 +299,7 @@ async def test_a_failed_handler_writes_its_traceback_on_its_own_line_unless_a_st
     client = make_client(redis_url)
     await entry.make_due(client)
 
-    async def handle(item: object) -> None:
+    async def handle(item: Item) -> None:
         raise failure()
 
     async with entry.serving(entry.plain(client), handle):
@@ -297,15 +319,21 @@ async def test_a_failed_handler_writes_its_traceback_on_its_own_line_unless_a_st
     log_lines.assert_no_secret("a refusal naming the store", logger_prefix="tandem.")
 
 
-async def test_each_handling_has_its_own_trace_and_the_steps_of_its_handler_hang_under_it(
-    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis], log_lines: LogStream
+async def test_each_handling_has_its_own_trace_and_the_steps_of_its_handler_hang_under_it[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-24, LEASE-19, LOG-27."""
     client = make_client(redis_url)
     await entry.make_due(client, "item-1")
     await entry.make_due(client, "item-2")
 
-    async def handle(item: object) -> None:
+    async def handle(item: Item) -> None:
         async with StepTimer("host_call.ended", logging.getLogger(_HOST_LOGGER)):
             pass
 
@@ -331,8 +359,11 @@ async def test_each_handling_has_its_own_trace_and_the_steps_of_its_handler_hang
     [(None, 0), (ValueError, 1)],
     ids=["a handled item", "a failed item counts in failed_count"],
 )
-async def test_a_round_claiming_nothing_writes_no_line_and_one_that_did_writes_its_counts(
-    entry: ServingEntry,
+async def test_a_round_claiming_nothing_writes_no_line_and_one_that_did_writes_its_counts[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     raised: type[Exception] | None,
     failed_count: int,
     redis_url: str,
@@ -342,7 +373,7 @@ async def test_a_round_claiming_nothing_writes_no_line_and_one_that_did_writes_i
     """Spec: LOG-29, LOG-11, LOG-26."""
     client = make_client(redis_url)
 
-    async def handle(item: object) -> None:
+    async def handle(item: Item) -> None:
         if raised is not None:
             raise raised("the handler fails")
 
@@ -362,8 +393,8 @@ async def test_a_round_claiming_nothing_writes_no_line_and_one_that_did_writes_i
     assert not [line for line in rounds if "failed_run_count" in line]
 
 
-async def _extension_finds_the_claim_gone(
-    entry: ServingEntry, proxy: TcpProxy, observer: Redis
+async def _extension_finds_the_claim_gone[Structure, Item](
+    entry: ServingEntry[Structure, Item], proxy: TcpProxy, observer: Redis
 ) -> None:
     """Delete the claim while an extension request is held at the proxy, so that the extension
     runs after the deletion, then watch for 1.5 extension intervals that no further request is
@@ -383,8 +414,11 @@ async def _extension_finds_the_claim_gone(
 
 
 @pytest.mark.parametrize("claim_lost", [False, True], ids=["claim kept", "claim lost"])
-async def test_a_cancelled_handling_and_round_are_written_as_cancelled_without_claim_kept(
-    entry: ServingEntry,
+async def test_a_cancelled_handling_and_round_are_written_as_cancelled_without_claim_kept[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     claim_lost: bool,
     proxy: TcpProxy,
     proxied_client: Redis,
@@ -417,8 +451,11 @@ async def test_a_cancelled_handling_and_round_are_written_as_cancelled_without_c
     [(True, "warning"), (False, "info")],
     ids=["handle ends after the claim may have run out", "handle ends while the claim surely runs"],
 )
-async def test_a_failed_extension_marks_the_claim_not_kept_only_once_it_may_have_run_out(
-    entry: ServingEntry,
+async def test_a_failed_extension_marks_the_claim_not_kept_only_once_it_may_have_run_out[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     handled_after_the_claim_may_have_run_out: bool,
     level: str,
     store_failure: StoreFailure,
@@ -446,8 +483,11 @@ async def test_a_failed_extension_marks_the_claim_not_kept_only_once_it_may_have
 
 
 @pytest.mark.parametrize("raised", [None, RuntimeError], ids=["returning", "raising"])
-async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it_returns_or_raises(
-    entry: ServingEntry,
+async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it_returns_or_raises[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     raised: type[Exception] | None,
     proxy: TcpProxy,
     proxied_client: Redis,
@@ -460,7 +500,7 @@ async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it
     await entry.make_due(make_client(redis_url))
     held = entry.handler(hold=True)
 
-    async def handle(item: object) -> None:
+    async def handle(item: Item) -> None:
         await held(item)
         if raised is not None:
             raise raised("the handler fails")
@@ -481,8 +521,11 @@ async def test_a_handling_whose_claim_was_deleted_says_claim_not_kept_whether_it
         log_lines.assert_no_secret(secret, logger_prefix="tandem.")
 
 
-async def test_a_handling_whose_claim_was_extended_to_its_end_carries_no_claim_kept(
-    entry: ServingEntry,
+async def test_a_handling_whose_claim_was_extended_to_its_end_carries_no_claim_kept[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     redis_url: str,
     make_client: Callable[..., Redis],
     observer: Redis,
@@ -502,8 +545,11 @@ async def test_a_handling_whose_claim_was_extended_to_its_end_carries_no_claim_k
     assert "claim_kept" not in line
 
 
-async def test_a_claim_that_was_deleted_reaches_a_second_handler_and_each_writes_a_handling_line(
-    entry: ServingEntry,
+async def test_a_claim_that_was_deleted_reaches_a_second_handler_and_each_writes_a_handling_line[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     redis_url: str,
     make_client: Callable[..., Redis],
     observer: Redis,
@@ -529,8 +575,8 @@ async def test_a_claim_that_was_deleted_reaches_a_second_handler_and_each_writes
     ] * 2
 
 
-async def test_a_round_cancelled_before_it_claimed_writes_no_line(
-    entry: ServingEntry,
+async def test_a_round_cancelled_before_it_claimed_writes_no_line[Structure, Item](
+    entry: ServingEntry[Structure, Item],
     proxy: TcpProxy,
     proxied_client: Redis,
     log_lines: LogStream,
@@ -549,8 +595,11 @@ async def test_a_round_cancelled_before_it_claimed_writes_no_line(
     [(False, [1]), (True, [0])],
     ids=["first failure of the run", "later failure of the run"],
 )
-async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the_first_of_the_run(
-    entry: ServingEntry,
+async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the_first_of_the_run[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     earlier_failure: bool,
     failed_counts: list[int],
     proxy: TcpProxy,
@@ -590,8 +639,11 @@ async def test_a_round_held_through_an_outage_writes_its_failed_line_only_as_the
     assert {(line["level"], line["reason"]) for line in failed} == {("warning", "outage")}
 
 
-async def test_a_failed_extension_is_tried_again_so_the_claim_holds_against_a_second_worker(
-    entry: ServingEntry,
+async def test_a_failed_extension_is_tried_again_so_the_claim_holds_against_a_second_worker[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     store_failure: StoreFailure,
     redis_url: str,
     make_client: Callable[..., Redis],
@@ -617,8 +669,11 @@ async def test_a_failed_extension_is_tried_again_so_the_claim_holds_against_a_se
     assert other.items == []
 
 
-async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_its_batch_is_skipped(
-    entry: ServingEntry,
+async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_its_batch_is_skipped[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     proxy: TcpProxy,
     proxied_client: Redis,
     redis_url: str,
@@ -657,8 +712,11 @@ async def test_a_claim_that_ran_out_in_an_outage_is_refused_and_one_waiting_in_i
     assert len(log_lines.events(entry.handling_event, logger=entry.logger)) == 2
 
 
-async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not_failed(
-    entry: ServingEntry,
+async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not_failed[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
     proxy: TcpProxy,
     proxied_client: Redis,
     redis_url: str,
@@ -696,9 +754,10 @@ async def test_a_claim_lost_before_its_turn_is_skipped_and_counts_as_claimed_not
     assert len(log_lines.events(entry.handling_event, logger=entry.logger)) == 1
 
 
-async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the_handler(
-    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis]
-):
+async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the_handler[
+    Structure,
+    Item,
+](entry: ServingEntry[Structure, Item], redis_url: str, make_client: Callable[..., Redis]):
     """Spec: DEADLINE-22, LEASE-17."""
     await entry.make_due(make_client(redis_url))
     held = entry.handler(hold=True)

@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 
 from tandem.errors import FailureReason
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import until
 
 # Above the server's `acllog-max-len` (128), so ACL LOG returns every entry it keeps, not ten.
@@ -29,13 +30,17 @@ class StoreFailure:
             self.proxy.cut()
         else:
             self._refused_before_begin = await self._refused()
-            await self.observer.acl_setuser(self.user, enabled=True, commands=["-evalsha"])
+            await typed_redis(self.observer).acl_setuser(
+                self.user, enabled=True, commands=["-evalsha"]
+            )
 
     async def end(self) -> None:
         if self.reason is FailureReason.OUTAGE:
             self.proxy.restore()
         else:
-            await self.observer.acl_setuser(self.user, enabled=True, commands=["+evalsha"])
+            await typed_redis(self.observer).acl_setuser(
+                self.user, enabled=True, commands=["+evalsha"]
+            )
 
     async def failures(self) -> int:
         """The attempts the store failed since `begin`: refused connections or refused commands."""
@@ -66,5 +71,5 @@ class StoreFailure:
     async def _refused(self) -> int:
         """The commands Redis refused the ACL user so far; it merges entries of one user, reason
         and object into one with a `count`."""
-        entries = await self.observer.acl_log(count=ACL_LOG_ENTRIES)
+        entries = await typed_redis(self.observer).acl_log(count=ACL_LOG_ENTRIES)
         return sum(cast(int, entry["count"]) for entry in entries if entry["username"] == self.user)

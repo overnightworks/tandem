@@ -4,14 +4,14 @@ import asyncio
 import logging
 import re
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Protocol, cast
 
 from logline import StepTimer, current_traceparent, unit_trace
 from redis import exceptions as redis_errors
-from redis.asyncio.client import PubSub
 
 from tandem.client import Client
 from tandem.errors import (
@@ -28,6 +28,36 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 # A payload is the decimal byte length of the traceparent, a colon, the traceparent and the address.
 _TRACEPARENT_LENGTH = re.compile(rb"(\d{1,9}):")
+
+
+class _Encoder(Protocol):
+    def encode(self, value: object) -> bytes: ...
+
+    def decode(self, value: object, force: bool = False) -> str: ...
+
+
+class _PubSubConnection(Protocol):
+    is_connected: bool
+
+
+class _PubSub(Protocol):
+    connection: _PubSubConnection | None
+
+    async def subscribe(self, *args: str) -> None: ...
+
+    async def get_message(self, *, timeout: float | None = 0.0) -> Mapping[str, object] | None: ...
+
+    async def unsubscribe(self, *args: str) -> None: ...
+
+    async def aclose(self) -> None: ...
+
+
+class _WakeRedis(Protocol):
+    def get_encoder(self) -> _Encoder: ...
+
+    def publish(self, channel: str, message: bytes) -> Awaitable[int]: ...
+
+    def pubsub(self, *, ignore_subscribe_messages: bool = False) -> _PubSub: ...
 
 
 @dataclass(frozen=True)
@@ -57,7 +87,7 @@ class Following(ABC):
         on_wake: Callable[[Wake], None],
         on_failed: Callable[[Exception], None],
         ready_within: timedelta,
-    ) -> AsyncIterator[None]:
+    ) -> AsyncGenerator[None]:
         """Follow the channel for the host while the context is open.
 
         Entering returns after Redis first confirmed the subscription and `on_resync` returned;
@@ -130,7 +160,7 @@ class Following(ABC):
 class WakeChannel(Following):
     def __init__(self, redis: Client, *, key_prefix: str) -> None:
         super().__init__(wake_channel(key_prefix))
-        self._redis = redis
+        self._redis = cast(_WakeRedis, redis)
 
     async def publish(self, address: str) -> None:
         """Send a PUBLISH of `address` with the caller's current trace, under the client's `Retry`.
@@ -178,7 +208,7 @@ class WakeChannel(Following):
                 await self._close(pubsub)
             await asyncio.sleep(backoff.next_delay())
 
-    async def _next_event(self, pubsub: PubSub) -> Wake | Resubscribed:
+    async def _next_event(self, pubsub: _PubSub) -> Wake | Resubscribed:
         while True:
             message = await pubsub.get_message(timeout=None)
             if message is None:  # the reply to redis-py's health check is no event
@@ -191,7 +221,7 @@ class WakeChannel(Following):
             if event is not None:
                 return event
 
-    async def _close(self, pubsub: PubSub) -> None:
+    async def _close(self, pubsub: _PubSub) -> None:
         connection = pubsub.connection
         if connection is not None and connection.is_connected:
             with suppress(redis_errors.RedisError):
@@ -220,7 +250,7 @@ class WakeChannel(Following):
     def _log_confirmed(self, failed_attempts: int) -> None:
         logger.info("wake_subscription.confirmed", extra={"failed_attempt_count": failed_attempts})
 
-    def _event(self, message: dict[str, object]) -> Wake | Resubscribed | None:
+    def _event(self, message: Mapping[str, object]) -> Wake | Resubscribed | None:
         """The event of a message; None, after its log line, for a payload that is no frame."""
         if message["type"] == "subscribe":
             return Resubscribed()

@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from typing import cast
 
 _SEGMENT = re.compile(r"[a-z0-9][a-z0-9-]*")
 
@@ -12,11 +13,12 @@ def checked_segment(value: str, *, argument: str) -> str:
     The check `WakeChannel` applies to its `key_prefix`, so a host validates a prefix it derives
     before it builds a channel.
     """
-    if not isinstance(value, str) or _SEGMENT.fullmatch(value) is None:
+    raw = cast(object, value)
+    if not isinstance(raw, str) or _SEGMENT.fullmatch(raw) is None:
         raise ValueError(
             f"{argument} must be one segment matching {_SEGMENT.pattern}, got {value!r}"
         )
-    return value
+    return raw
 
 
 def wake_channel(key_prefix: str) -> str:

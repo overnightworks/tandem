@@ -121,7 +121,7 @@ class Slots:
         return StepTimer(event, logger, slot_family=self._family)
 
 
-def _check_limits(limits: Mapping[str, int]) -> None:
+def _check_limits(limits: Mapping[str, object]) -> None:
     if not limits:
         raise ValueError("limits must name at least one pool")
     for pool, cap in limits.items():

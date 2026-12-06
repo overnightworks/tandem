@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -237,7 +237,7 @@ class Locks:
     @contextlib.asynccontextmanager
     async def _held(
         self, name: str, generation: str, every: timedelta, cancel_on_loss: bool
-    ) -> AsyncIterator[None]:
+    ) -> AsyncGenerator[None]:
         entry_started = loop_time()
         if not await self.extend(name, generation):
             raise LockLost

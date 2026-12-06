@@ -4,7 +4,6 @@ from datetime import timedelta
 from typing import Literal
 
 import pytest
-from redis import Redis as SyncRedis
 from redis.asyncio import Redis
 
 import tandem
@@ -13,6 +12,7 @@ from tandem.testing import EpochSet, aged_epoch, settle_epoch
 from tests.support.leases import liveness_of
 from tests.support.leases import wipe as wipe_leases
 from tests.support.locks import wipe as wipe_locks
+from tests.support.redis_client import sync_redis_from_url
 
 
 @pytest.mark.parametrize("lasts", [timedelta(seconds=30), timedelta(days=36500), timedelta.max])
@@ -82,7 +82,7 @@ async def test_an_absent_holder_reads_as_the_aged_epoch_dates_it_through_a_sync_
     locks = new_locks(client, lasts=lasts)
     await wipe_leases(observer, key_prefix, "owner")
     await wipe_locks(observer, key_prefix)
-    with SyncRedis.from_url(redis_url) as sync_client:
+    with sync_redis_from_url(redis_url) as sync_client:
         sync_client.set(*aged_epoch(key_prefix=key_prefix, ran_for=ran_for))
 
     if family == "leases":

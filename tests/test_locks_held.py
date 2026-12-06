@@ -16,6 +16,7 @@ from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LAST
 from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import typed_redis
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import BOUND_SECONDS, elapsed, until, within
 
@@ -635,7 +636,9 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
     async def hold_then_exit() -> None:
         async with locks.held(LOCK_NAME, generation, every=EVERY):
             if release_fails:
-                await observer.acl_setuser(key_prefix, enabled=True, commands=["-evalsha"])
+                await typed_redis(observer).acl_setuser(
+                    key_prefix, enabled=True, commands=["-evalsha"]
+                )
 
     if release_fails:
         with pytest.raises(StoreError):

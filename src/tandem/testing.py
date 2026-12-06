@@ -2,9 +2,10 @@
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from datetime import timedelta
 from typing import NamedTuple
+from weakref import WeakKeyDictionary
 
 from logline import current_traceparent
 from redis.asyncio import Redis
@@ -67,33 +68,41 @@ async def settle_epoch(redis: Redis, *, key_prefix: str) -> None:
     await redis.set(*aged_epoch(key_prefix=key_prefix))
 
 
+class _BusHub:
+    def __init__(self) -> None:
+        self.subscribers: list[Callable[[Wake], None]] = []
+
+    def register(self, deliver: Callable[[Wake], None]) -> None:
+        self.subscribers.append(deliver)
+
+    def broadcast(self, wake: Wake) -> None:
+        for deliver in self.subscribers:
+            deliver(wake)
+
+
+_BUS_HUBS: WeakKeyDictionary[FakeWakeBus, _BusHub] = WeakKeyDictionary()
+
+
 class FakeWakeBus:
     """The pods of one app in one test: what any pod publishes reaches every pod that follows."""
 
     def __init__(self) -> None:
-        self._pods: list[FakeWakeChannel] = []
+        _BUS_HUBS[self] = _BusHub()
 
     def pod(self) -> FakeWakeChannel:
         """The channel of one more pod of the app."""
         return FakeWakeChannel(self)
 
-    def _broadcast(self, wake: Wake) -> None:
-        for pod in self._pods:
-            pod._deliver(wake)
-
 
 class PublishHold:
     """The handle `FakeWakeChannel.hold_publishes` returns; publishes made while it holds wait."""
 
-    def __init__(self) -> None:
-        self._released = asyncio.Event()
+    def __init__(self, released: asyncio.Event) -> None:
+        self._released = released
 
     def release(self) -> None:
         """Let the held publishes finish, in the order they were made, and stop holding."""
         self._released.set()
-
-    async def _wait(self) -> None:
-        await self._released.wait()
 
 
 class FakeWakeChannel(Following):
@@ -107,21 +116,21 @@ class FakeWakeChannel(Following):
 
     def __init__(self, bus: FakeWakeBus) -> None:
         super().__init__("the fake wake channel")
-        self._bus = bus
-        bus._pods.append(self)
+        self._hub = _BUS_HUBS[bus]
+        self._hub.register(self._deliver)
         self._subscriptions: set[asyncio.Queue[Wake | Resubscribed | StoreError]] = set()
         self._withholding_confirmation = False
         self._refusal: StoreError | None = None
         self._publish_failures: list[StoreError] = []
-        self._publish_hold: PublishHold | None = None
+        self._publish_hold: asyncio.Event | None = None
 
     async def publish(self, address: str) -> None:
         """Deliver `address`, with the caller's current trace, to every pod that follows."""
         if self._publish_failures:
             raise self._publish_failures.pop(0)
         if self._publish_hold is not None:
-            await self._publish_hold._wait()
-        self._bus._broadcast(Wake(address, current_traceparent()))
+            await self._publish_hold.wait()
+        self._hub.broadcast(Wake(address, current_traceparent()))
         # publish does not guarantee handler completion when it returns; it only yields.
         await asyncio.sleep(0)
 
@@ -156,8 +165,9 @@ class FakeWakeChannel(Following):
         A publish already failing by `fail_publishes` raises before it waits. A later call holds
         the publishes made after it; earlier handles keep theirs.
         """
-        self._publish_hold = PublishHold()
-        return self._publish_hold
+        released = asyncio.Event()
+        self._publish_hold = released
+        return PublishHold(released)
 
     def _deliver(self, event: Wake | Resubscribed | StoreError) -> None:
         for inbox in self._subscriptions:
