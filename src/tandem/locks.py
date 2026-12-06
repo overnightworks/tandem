@@ -279,7 +279,7 @@ class Locks:
 
         def lose() -> None:
             keeping.lost = True
-            logger.warning("lock.lost", extra={"lock_family": self._family})
+            logger.warning("lock.lost", extra=self._fields())
 
         async def extend() -> bool:
             started = asyncio.get_running_loop().time()
@@ -338,7 +338,7 @@ class Locks:
     def _log_release_failed(self, failure: BaseException) -> None:
         logger.error(
             "lock_release.failed",
-            extra={"error_type": type(failure).__name__, "lock_family": self._family},
+            extra={"error_type": type(failure).__name__, **self._fields()},
         )
 
     async def state(self, name: str) -> LockState:
@@ -357,5 +357,10 @@ class Locks:
             timedelta(milliseconds=cast(int, remaining_ms)),
         )
 
+    def _fields(self) -> dict[str, str]:
+        return {"lock_family": self._family}
+
     def _step(self, event: str) -> StepTimer:
-        return StepTimer(event, logger, lock_family=self._family)
+        timer = StepTimer(event, logger)
+        timer.add(**self._fields())
+        return timer

@@ -214,7 +214,9 @@ def _lease_fields(family: str, holder: str) -> dict[str, str]:
 
 
 def _lease_step_timer(event: str, family: str, holder: str) -> StepTimer:
-    return StepTimer(event, logger, lease_family=family, holder_id=holder)
+    timer = StepTimer(event, logger)
+    timer.add(**_lease_fields(family, holder))
+    return timer
 
 
 @dataclass
