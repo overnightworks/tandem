@@ -14,7 +14,7 @@ from tandem.slots import Slots
 from tandem.spans import milliseconds
 from tandem.wake import Wake, WakeChannel
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 __all__ = [
     "LUA_KIT",
