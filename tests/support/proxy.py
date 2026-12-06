@@ -95,11 +95,6 @@ class TcpProxy:
         return len(self._refused_at)
 
     @property
-    def refused_at(self) -> tuple[float, ...]:
-        """The loop-clock time of each connection attempt refused since the last cut, in order."""
-        return tuple(self._refused_at)
-
-    @property
     def refusal_gaps(self) -> tuple[float, ...]:
         """The loop-clock seconds between consecutive connection attempts refused since the last
         cut, in order."""
