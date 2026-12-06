@@ -1,7 +1,0 @@
-claim_id = "6475a06ccb48444f82bd89c6c79c5924"
-agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
-role = "builder"
-base = "99a2ec08ee18187d1833ca32c9f8a6a7994848e0"
-branch = "claude/issue-183-duty-8-sweeper-runs-at-all-times"
-scope = ["docs/reference.md"]
-opened_commit = "728f54c6264604a8519e22ae2c8a666e565d3edd"
