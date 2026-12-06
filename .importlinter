@@ -36,6 +36,22 @@ layers =
     locks
     leases
     deadlines | slots | testing
-    wake
+    keeping | wake
     script
     spans | errors | keys | lua | client
+
+[importlinter:contract:tandem-locks-import-no-lease-or-deadline]
+name = locks import neither leases nor deadlines
+type = forbidden
+source_modules =
+    tandem.locks
+forbidden_modules =
+    tandem.leases
+    tandem.deadlines
+
+[importlinter:contract:tandem-leases-and-locks-are-peers]
+name = leases and locks import neither the other
+type = independence
+modules =
+    tandem.leases
+    tandem.locks

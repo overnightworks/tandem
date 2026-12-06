@@ -12,9 +12,13 @@ from typing import cast
 from logline import StepTimer
 
 from tandem.client import Client
-from tandem.deadlines import paused_until_stopped, repeat_until_stopped
+from tandem.keeping import (
+    Liveness,
+    finished_despite_cancellation,
+    paused_until_stopped,
+    repeat_until_stopped,
+)
 from tandem.keys import LockKeys, lock_keys
-from tandem.leases import Liveness, finished_despite_cancellation
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_every, checked_span, milliseconds
 

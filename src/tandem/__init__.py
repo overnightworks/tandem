@@ -5,8 +5,9 @@ from tandem import testing
 from tandem.client import Client
 from tandem.deadlines import Deadlines, Due
 from tandem.errors import StoreError
+from tandem.keeping import Liveness
 from tandem.keys import DeadlineKeys, LeaseKeys, LockKeys, checked_segment, wake_channel
-from tandem.leases import Hold, Lapse, Leases, LeaseState, Liveness, Renewal, Roster
+from tandem.leases import Hold, Lapse, Leases, LeaseState, Renewal, Roster
 from tandem.locks import LockLost, Locks, LockState
 from tandem.lua import LUA_KIT
 from tandem.script import Script

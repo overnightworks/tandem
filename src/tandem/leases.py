@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapp
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import timedelta
-from enum import StrEnum
 from typing import NoReturn, cast
 
 from logline import StepTimer
@@ -17,9 +16,9 @@ from tandem.client import Client
 from tandem.deadlines import (
     DeadlineQueue,
     Due,
-    repeat_until_stopped,
     serve_queue,
 )
+from tandem.keeping import Liveness, finished_despite_cancellation, repeat_until_stopped
 from tandem.keys import DeadlineKeys, LeaseKeys, lapse_keys, lease_keys
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_every, checked_span, milliseconds
@@ -146,14 +145,6 @@ return #expired
 )
 
 
-class Liveness(StrEnum):
-    ALIVE = "alive"
-    GONE = "gone"
-    UNKNOWN = (
-        "unknown"  # no lease, and Redis may have lost it: `lasts` have not passed since the epoch
-    )
-
-
 _LIVENESS_OF_REPLY = {0: Liveness.GONE, 1: Liveness.ALIVE, 2: Liveness.UNKNOWN}
 
 
@@ -231,29 +222,6 @@ class Hold:
     """What `Leases.kept` yields: the generation of the holder's current lease."""
 
     generation: str
-
-
-async def finished_despite_cancellation(
-    cleanup: asyncio.Task[object], on_failed: Callable[[BaseException], None]
-) -> None:
-    """Wait for `cleanup` however often the caller is cancelled, then propagate the cancellation.
-
-    A shield alone raises in the cancelled caller at once, lets `cleanup` outlive it and logs a
-    later failure of `cleanup` itself. A failure of `cleanup` after a cancellation goes once to
-    `on_failed`, which writes the caller's own line, and never replaces the cancellation; a
-    cancelled `cleanup` is no failure.
-    """
-    try:
-        await asyncio.wait((cleanup,))
-    except asyncio.CancelledError:
-        while not cleanup.done():
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.wait((cleanup,))
-        failure = None if cleanup.cancelled() else cleanup.exception()
-        if failure is not None:
-            on_failed(failure)
-        raise
-    cleanup.result()
 
 
 class Leases:

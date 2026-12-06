@@ -1,7 +1,6 @@
 """Deadlines: keys that come due on Redis TIME and reach one claimer at a time."""
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -11,7 +10,8 @@ from typing import NoReturn, Protocol, cast
 from logline import StepTimer, unit_trace
 
 from tandem.client import Client
-from tandem.errors import Backoff, StoreError, failure_reason
+from tandem.errors import Backoff, StoreError
+from tandem.keeping import FailedRuns
 from tandem.keys import DeadlineKeys, deadline_keys
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_span, milliseconds
@@ -288,74 +288,6 @@ class _RoundTally:
             timer.end_cancelled()
         else:
             timer.end()
-
-
-class FailedRuns:
-    """The failed runs just before now of one repeating background run, and the lines it owes.
-
-    logline's background-run row: a failing repeating run writes its first failure and its
-    recovery, with `failed_run_count`, and nothing in between. Every background loop of tandem
-    decides it here.
-    """
-
-    def __init__(self) -> None:
-        self._count = 0
-
-    @property
-    def failing(self) -> bool:
-        return self._count > 0
-
-    def fail(self, timer: StepTimer, error: StoreError) -> bool:
-        """Count a failed run; True when it is the first of its run, and `timer` then says why."""
-        self._count += 1
-        if self._count > 1:
-            return False
-        timer.handled()
-        timer.fail(failure_reason(error))
-        return True
-
-    def recover(self, timer: StepTimer) -> bool:
-        """End the run of failures after a run that worked; True when one was failing, and
-        `timer` then counts it."""
-        if not self._count:
-            return False
-        timer.add(failed_run_count=self._count)
-        self._count = 0
-        return True
-
-
-async def paused_until_stopped(stopping: asyncio.Event, seconds: float) -> bool:
-    """Wait `seconds` or until `stopping` is set; True when it is set."""
-    with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(stopping.wait(), seconds)
-    return stopping.is_set()
-
-
-async def repeat_until_stopped(
-    stopping: asyncio.Event,
-    every_seconds: float,
-    attempt: Callable[[], Awaitable[bool]],
-    new_timer: Callable[[], StepTimer],
-) -> None:
-    """Run `attempt` every `every_seconds` until `stopping` is set or an attempt returns False.
-
-    A `StoreError` from an attempt, an outage or a refusal, is retried after the pause. `new_timer`
-    makes the timer of one attempt; its line is written only for the first failure of a run and
-    for the recovery after it.
-    """
-    failed_runs = FailedRuns()
-    while not await paused_until_stopped(stopping, every_seconds):
-        timer = new_timer()
-        try:
-            carry_on = await attempt()
-        except StoreError as error:
-            if failed_runs.fail(timer, error):
-                timer.end()
-            continue
-        if failed_runs.recover(timer):
-            timer.end()
-        if not carry_on:
-            return
 
 
 def _store_error_in(failure: BaseException) -> StoreError | None:
