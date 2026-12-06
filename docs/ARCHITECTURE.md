@@ -189,6 +189,7 @@ the commands and the rules for waits and outages.
 - `tandem.lock_state` returns nil for a free lock, so `if tandem.lock_state(...) then` fails closed: a held
   lock and an unsettled epoch both refuse, in one atomic step with the host's write.
 - A fence writes only on `'live'` with its own generation: nil and `'unknown'` both refuse.
+- `LockState` and `LeaseState` stay two wire shapes with two decoders over one Lua decision (`hold_state`): each reply shape is private to its decoder under one script SHA, and a batch reply cannot carry a nil per holder. Reopen it when a third hold kind gains a state read or the hold state gains a field.
 - A lapse leaves the expiry ZSET for the lapse queue in the script that notices it, so a claim on a lapse
   never touches the expiry that decides ALIVE. The serving loop extends every pending claim of its batch, so
   claims do not run out while earlier handlers run.
