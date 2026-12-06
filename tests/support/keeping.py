@@ -19,6 +19,9 @@ EVERY = timedelta(milliseconds=100)
 # A pair for a test whose stall must catch the call at the exit, not a keeper's call before it.
 LONG_LASTS = timedelta(seconds=30)
 LONG_EVERY = timedelta(seconds=10)
+# The `lasts` of a `held` whose failure run or stall must be ridden out, not become a run-out: far
+# above what a test holds the store for, with `EVERY` short so a keeper's call comes soon.
+RIDE_OUT_LASTS = timedelta(seconds=5)
 
 HOLDER = "pod-a"
 LEASE_FAMILY = "owner"
@@ -112,14 +115,14 @@ class HeldEntry(KeepingEntry):
         self._key_prefix = key_prefix
         self._observer = observer
         self._new_locks = new_locks
-        self._reader = new_locks(reader, lasts=LASTS)
+        self._reader = new_locks(reader, lasts=RIDE_OUT_LASTS)
         self._locks: dict[Client, Locks] = {}
         self._generation = ""
 
     @contextlib.asynccontextmanager
     async def keeping(self, client: Client) -> AsyncIterator[None]:
         if client not in self._locks:
-            self._locks[client] = self._new_locks(client, lasts=LASTS)
+            self._locks[client] = self._new_locks(client, lasts=RIDE_OUT_LASTS)
         locks = self._locks[client]
 
         async def acquired() -> bool:

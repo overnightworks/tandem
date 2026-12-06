@@ -210,18 +210,22 @@ class Locks:
 
         The first extension completes before the block runs: a False raises `LockLost` and a
         `StoreError` raises out of the entry, and nothing is released. A later failed extension, an
-        outage or a refusal, is retried after `every` and never ends the block; the first failure of
-        a run is logged as a warning and the extension that ends the run at info, with
-        `failed_run_count`. The first background False is a loss: it is logged, extending stops and
-        the exit releases nothing.
+        outage or a refusal, is retried after `every`; the first failure of a run is logged as a
+        warning and the extension that ends the run at info, with `failed_run_count`. The lock is
+        lost at the first background False, or when `lasts` have passed since the start of the last
+        extension that succeeded, even while an extension hangs and is cut off: the loss is logged,
+        extending stops and the exit releases nothing. A run that ends in that run-out writes no
+        recovery line, and a call cut off at it may have been applied: the lock then stays with its
+        generation until it lapses.
 
         With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every`
         until the block ends, and withdraws each cancel at the exit: when they ended the block,
         `LockLost` is raised; a block that ended first exits as it ended, and the host's own
         cancellation still propagates. The exit must run in the task that entered. Without it the
         keeper touches no task, and the block, which may exit in another task, is only told by the
-        log line and fences its work itself. At exit an extension in flight completes, then the lock
-        is released, even when the exit is cancelled; the cancellation then propagates.
+        log line and fences its work itself. At exit an extension in flight completes, or is cut off
+        at the run-out, which is then the loss; else the lock is released, even when the exit is
+        cancelled, and the cancellation then propagates.
         """
         return self._held(name, generation, checked_every(every, self._lasts), cancel_on_loss)
 
@@ -229,10 +233,14 @@ class Locks:
     async def _held(
         self, name: str, generation: str, every: timedelta, cancel_on_loss: bool
     ) -> AsyncIterator[None]:
+        loop = asyncio.get_running_loop()
+        entry_started = loop.time()
         if not await self.extend(name, generation):
             raise LockLost
         keeping = _Keeping(asyncio.current_task() if cancel_on_loss else None)
-        keeper = asyncio.create_task(self._keep(keeping, name, generation, every.total_seconds()))
+        keeper = asyncio.create_task(
+            self._keep(keeping, name, generation, every.total_seconds(), entry_started)
+        )
         block_error: BaseException | None = None
         try:
             yield
@@ -252,18 +260,41 @@ class Locks:
                 raise LockLost from None
 
     async def _keep(
-        self, keeping: _Keeping, name: str, generation: str, every_seconds: float
+        self,
+        keeping: _Keeping,
+        name: str,
+        generation: str,
+        every_seconds: float,
+        last_extension_started: float,
     ) -> None:
-        async def extend() -> bool:
-            if await self._extend_untimed(name, generation):
-                return True
+        """Extend until the exit or a loss. The lock is lost at a False or at the run-out, `lasts`
+        after the start of the last extension that succeeded, whether the keeper then pauses or
+        waits on a call: Redis stamps the lock's end no earlier than that start."""
+        lasts_seconds = self._lasts.total_seconds()
+        run_out = asyncio.timeout_at(last_extension_started + lasts_seconds)
+
+        def lose() -> None:
             keeping.lost = True
             logger.warning("lock.lost", extra={"lock_family": self._family})
+
+        async def extend() -> bool:
+            started = asyncio.get_running_loop().time()
+            if await self._extend_untimed(name, generation):
+                run_out.reschedule(started + lasts_seconds)
+                return True
+            lose()
             return False
 
-        await repeat_until_stopped(
-            keeping.stopping, every_seconds, extend, lambda: self._step("lock_keeping.ended")
-        )
+        try:
+            async with run_out:
+                await repeat_until_stopped(
+                    keeping.stopping,
+                    every_seconds,
+                    extend,
+                    lambda: self._step("lock_keeping.ended"),
+                )
+        except TimeoutError:
+            lose()
         if keeping.lost:
             await keeping.cancel_until_stopped(every_seconds)
 
@@ -271,8 +302,8 @@ class Locks:
         self, keeping: _Keeping, keeper: asyncio.Task[None], name: str, generation: str
     ) -> None:
         """The exit's two phases, which a cancellation holds until both end: the keeper's last
-        extension, untimed, then the release unless the lock was lost, which writes no release
-        line and whose line is timed from its start."""
+        extension, which only the run-out bounds, then the release unless the lock was lost, which
+        writes no release line and whose line is timed from its start."""
         try:
             await finished_despite_cancellation(keeper, self._log_release_failed)
         except asyncio.CancelledError:
