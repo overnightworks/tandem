@@ -1,0 +1,8 @@
+claim_id = "a443c1205af34dc5af73a410f1f2b81f"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "f13e99fd61a1b712e78ea1719d34709bc12d8e9e"
+branch = "claude/issue-179-keeping-owns-the-shared-loop"
+scope = [".importlinter", "docs/ARCHITECTURE.md", "src/tandem", "tests"]
+opened_commit = "97e2ec5354fae36efb4cd59de5f317a144f395ff"
+whole_reason = "One move of shared helpers into one lower owner, the import contract and the architecture entry that describe it, and the test imports that follow; split, the layer contract would fail between slices."
