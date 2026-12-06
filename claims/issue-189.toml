@@ -1,0 +1,7 @@
+claim_id = "51f6a9ea853e4aac86557c9f57a31aad"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "2e8d6e1585f4942760f06b0d96d19ab050b8b866"
+branch = "claude/issue-189-line-fields-one-owner"
+scope = ["docs/ARCHITECTURE.md", "src/tandem/leases.py", "src/tandem/locks.py"]
+opened_commit = "45b5fd2286fb11258aac18e88b664ada70d20a53"
