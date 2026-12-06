@@ -1,8 +1,0 @@
-claim_id = "3107fab7c4d04c319169d338e3763aec"
-agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
-role = "builder"
-base = "73eb701ded20a1e6daa719271e742d1b5cdb349d"
-branch = "claude/issue-196-run-out-rule-once"
-scope = ["docs/ARCHITECTURE.md", "src/tandem/deadlines.py", "src/tandem/keeping.py", "src/tandem/locks.py"]
-opened_commit = "223c4e594976fb4269e353005b659f5f7454be37"
-whole_reason = "One helper moves to its shared owner and the rule it serves is written down once; the four files change together."
