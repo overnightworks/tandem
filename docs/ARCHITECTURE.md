@@ -39,7 +39,8 @@ Module owners in `tandem`:
   extended and finished like a deadline. Among the modules only `leases` imports `deadlines`
   (`tandem/__init__.py` imports it as the package's surface).
 - `locks` owns `Locks`, `LockState` and `LockLost`: the lock scripts, the generations and the keeper of `held`.
-  It shares the app's epoch with `leases`, and neither imports the other; it has no lapse queue.
+  It shares the app's epoch with `leases`, and neither imports the other (an `independence` contract over the
+  two); `locks` also imports no `deadlines` (a `forbidden` contract); it has no lapse queue.
 - `slots` owns `Slots`. It is no extension of `locks`: a lock does exclusion with fencing and the epoch, a slot
   counts holders per pool and reads no epoch.
 - `lua` owns `LUA_KIT`, the one implementation of each transition that the classes and a host's script run;
