@@ -1,0 +1,8 @@
+claim_id = "6a1907bb26cf4b29969d5486b9eed6bc"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "cfd8cedb395f9afcd18ff158c82d520efc25b1f2"
+branch = "claude/issue-186-prove-serving-and-exit-once"
+scope = ["quality/baseline.toml", "tests"]
+opened_commit = "844ae474b99e2ee875486ed8147e77bfda7d48d7"
+whole_reason = "One proof-once consolidation across the serving and exit test modules and the baseline entries they free; splitting would land a baseline drop apart from the tests that free it."
