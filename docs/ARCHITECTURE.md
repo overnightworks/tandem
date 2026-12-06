@@ -29,15 +29,17 @@ Module owners in `tandem`:
 - `wake` owns `WakeChannel` and `Wake`: the `PUBLISH`, the frame of a payload, and the pub/sub connection of
   each `following` with the back-off loop around it and what a host would otherwise write around that loop
   (readiness, the bounded start, serialised handling, the sender's trace).
+- `keeping` owns what `kept`, `held` and the serving loop share: the loop that repeats an attempt until it is
+  stopped, what a repeating background run writes (its first failure and its recovery), the shielded exit that
+  outlives a cancelled caller, and `Liveness`. It has no logger; every line stays on its caller's.
 - `deadlines` owns `Deadlines` and `Due`: the deadline scripts and the serving loop over any
-  deadline queue (`serve_due`). It also owns what every repeating background run writes (its first failure and
-  its recovery) and the loop that repeats an attempt until it is stopped, which `kept` and `held` share.
+  deadline queue (`serve_due`).
 - `leases` owns `Leases` and its records: the lease scripts, `kept` and the sweep. Its lapse queue is a
   `DeadlineQueue` of `deadlines`, and `serve_lapses` runs the loop of `deadlines` on it, so a lapse is claimed,
-  extended and finished like a deadline. Among the modules only `leases` and `locks` import `deadlines`
+  extended and finished like a deadline. Among the modules only `leases` imports `deadlines`
   (`tandem/__init__.py` imports it as the package's surface).
 - `locks` owns `Locks`, `LockState` and `LockLost`: the lock scripts, the generations and the keeper of `held`.
-  It shares the app's epoch, `Liveness` and the shielded exit of `kept` with `leases`; it has no lapse queue.
+  It shares the app's epoch with `leases`, and neither imports the other; it has no lapse queue.
 - `slots` owns `Slots`. It is no extension of `locks`: a lock does exclusion with fencing and the epoch, a slot
   counts holders per pool and reads no epoch.
 - `lua` owns `LUA_KIT`, the one implementation of each transition that the classes and a host's script run;

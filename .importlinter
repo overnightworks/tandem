@@ -33,9 +33,15 @@ type = layers
 containers =
     tandem
 layers =
-    locks
     leases
-    deadlines | slots | testing
-    wake
+    deadlines | locks | slots | testing
+    keeping | wake
     script
     spans | errors | keys | lua | client
+
+[importlinter:contract:tandem-leases-and-locks-are-peers]
+name = leases and locks import neither the other
+type = independence
+modules =
+    tandem.leases
+    tandem.locks
