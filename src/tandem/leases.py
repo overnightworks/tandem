@@ -192,9 +192,9 @@ class _LapseLines:
         return {"lapse_count": claimed, "failed_count": failed}
 
     def round_timer(self) -> StepTimer:
-        return StepTimer(
-            "lapse_round.ended", logger, lease_family=self._family, **self.round_counts(0, 0)
-        )
+        timer = _family_step_timer("lapse_round.ended", self._family)
+        timer.add(**self.round_counts(0, 0))
+        return timer
 
     def handling_timer(self, fields: Mapping[str, str]) -> StepTimer:
         timer = StepTimer("lapse_handling.ended", logger)
@@ -209,8 +209,18 @@ class _LapseLines:
         )
 
 
+def _family_fields(family: str) -> dict[str, str]:
+    return {"lease_family": family}
+
+
 def _lease_fields(family: str, holder: str) -> dict[str, str]:
-    return {"lease_family": family, "holder_id": holder}
+    return {**_family_fields(family), "holder_id": holder}
+
+
+def _family_step_timer(event: str, family: str) -> StepTimer:
+    timer = StepTimer(event, logger)
+    timer.add(**_family_fields(family))
+    return timer
 
 
 def _lease_step_timer(event: str, family: str, holder: str) -> StepTimer:
@@ -297,7 +307,7 @@ class Leases:
         A holder is ALIVE with its generation and the time left, GONE, or UNKNOWN right after a
         Redis restart. A generation lets `end` the lease: an app keeps it to itself.
         """
-        async with StepTimer("lease_state_read.ended", logger, lease_family=self._family):
+        async with _family_step_timer("lease_state_read.ended", self._family):
             if not holders:
                 return {}
             names = list(holders)
@@ -309,7 +319,7 @@ class Leases:
 
     async def live(self) -> Roster:
         """Every live holder, with whether the roster is complete (`settled`), in one read."""
-        async with StepTimer("lease_roster_read.ended", logger, lease_family=self._family):
+        async with _family_step_timer("lease_roster_read.ended", self._family):
             reply = cast(list[object], await self._scripts.run(_LIVE))
         return Roster(
             holders=frozenset(self._scripts.text(holder) for holder in reply[1:]),
