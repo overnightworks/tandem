@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 
 from tandem import Liveness, LockLost, Locks, StoreError
 from tests.support.deadlines import redis_ms, until_redis_ms
-from tests.support.keeping import EVERY, LASTS, LOCK_NAME, RIDE_OUT_LASTS
+from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS, RIDE_OUT_LASTS
 from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
@@ -568,6 +568,43 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
 
     (line,) = log_lines.of("lock_release.ended", _LOGGER)
     assert line["duration_ms"] < waited.total_seconds() * 1000
+
+
+@pytest.mark.parametrize("release_fails", [False, True])
+async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release_ends(
+    release_fails: bool,
+    proxied_refusal: StoreFailure,
+    new_locks: Callable[..., Locks],
+    log_lines: LogLines,
+):
+    """Spec: LOCK-17, LOG-35."""
+    locks = new_locks(proxied_refusal.client, lasts=LONG_LASTS)
+    generation = await _acquired(locks)
+    inside = asyncio.Event()
+
+    async def block() -> None:
+        async with locks.held(LOCK_NAME, generation, every=LONG_EVERY):
+            inside.set()
+            await _never()
+
+    task = asyncio.create_task(block())
+    await within(inside.wait())
+    proxied_refusal.proxy.stall()
+    task.cancel()
+    await proxied_refusal.proxy.requests_stalled()
+    task.cancel()  # the exit is cancelled again, while it waits for its release
+    if release_fails:
+        await proxied_refusal.begin()
+    proxied_refusal.proxy.restore()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert task.cancelled()
+    failures = log_lines.of("lock_release.failed", _LOGGER)
+    assert len(failures) == (1 if release_fails else 0)
+    errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
+    assert errors == failures
+    if not release_fails:
+        assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 @pytest.mark.parametrize("release_fails", [False, True])
