@@ -81,7 +81,7 @@ include = [
 pythonVersion = "3.14"
 
 [tool.uv.sources]
-overnightworks-logline = { git = "https://github.com/overnightworks/logline", tag = "v1.9.0", group = "dev" }
+overnightworks-logline = { git = "https://github.com/overnightworks/logline", tag = "v1.17.0", group = "dev" }
 
 [tool.uv]
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/tandem/__init__.py" }]

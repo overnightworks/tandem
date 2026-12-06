@@ -9,11 +9,11 @@ from datetime import timedelta
 
 import pytest
 from logline import current_traceparent, unit_trace
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import StoreError, Wake, WakeChannel
 from tandem.keys import wake_channel
-from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.waiting import BOUND, until, within
 from tests.support.wake_backends import Channel, WakeBackend
@@ -179,7 +179,7 @@ async def test_a_confirmation_after_the_entry_calls_on_resync_again(wake: WakeBa
 
 @pytest.mark.parametrize("failing_handler", ["on_wake", "on_resync"])
 async def test_a_handler_exception_after_the_entry_ends_the_follow_with_one_line_and_one_on_failed(
-    failing_handler: str, wake: WakeBackend, log_lines: LogLines
+    failing_handler: str, wake: WakeBackend, log_lines: LogStream
 ):
     """Spec: WAKE-15, LOG-16, TESTING-3."""
     handlers = Handlers()
@@ -200,14 +200,14 @@ async def test_a_handler_exception_after_the_entry_ends_the_follow_with_one_line
     (error,) = handlers.failures
     assert isinstance(error, RuntimeError)
     assert "after the failure" not in handlers.calls
-    (failed,) = log_lines.of("wake_follow.failed", "tandem.wake")
+    (failed,) = log_lines.events("wake_follow.failed", logger="tandem.wake")
     assert failed["error_type"] == "RuntimeError"
     assert failed["level"] == "error"
-    log_lines.assert_none_holds(secret)
+    log_lines.assert_no_secret(secret, logger_prefix="tandem.")
 
 
 async def test_a_refusal_after_the_entry_ends_the_follow_with_store_error_instead_of_a_retry(
-    wake: WakeBackend, log_lines: LogLines
+    wake: WakeBackend, log_lines: LogStream
 ):
     """Spec: WAKE-15, WAKE-27, TESTING-3."""
     handlers = Handlers()
@@ -219,7 +219,7 @@ async def test_a_refusal_after_the_entry_ends_the_follow_with_store_error_instea
     (error,) = handlers.failures
     assert isinstance(error, StoreError)
     assert not error.outage
-    (failed,) = log_lines.of("wake_follow.failed", "tandem.wake")
+    (failed,) = log_lines.events("wake_follow.failed", logger="tandem.wake")
     assert failed["error_type"] == "StoreError"
 
 

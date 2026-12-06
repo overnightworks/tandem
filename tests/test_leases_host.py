@@ -4,14 +4,14 @@ from datetime import timedelta
 from typing import cast
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Leases
 from tests.support.deadlines import redis_ms
 from tests.support.host_script import HostScript
 from tests.support.leases import Handled, serving, until_gone, wipe
-from tests.support.logs import LogLines
-from tests.support.waiting import until
+from tests.support.waiting import until, within
 
 LASTS = timedelta(milliseconds=300)
 HOLDER = "pod-a"
@@ -59,7 +59,7 @@ class Host:
 class World:
     leases: Leases
     host: Host
-    log_lines: LogLines
+    log_lines: LogStream
     observer: Redis
     key_prefix: str
 
@@ -71,7 +71,7 @@ def world(
     new_leases: Callable[..., Leases],
     observer: Redis,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ) -> World:
     client = make_client(redis_url)
     leases = new_leases(client, lasts=LASTS)
@@ -100,7 +100,7 @@ async def _swept_and_claimed(world: World) -> tuple[str, str]:
 async def _lapse_served(world: World) -> tuple[str, str]:
     holder, generation = await _past_its_expiry(world)
     async with serving(world.leases, Handled()):
-        await world.log_lines.await_of("lapse_handling.ended", _LOGGER)
+        await within(world.log_lines.await_for("lapse_handling.ended", logger=_LOGGER))
     return holder, generation
 
 

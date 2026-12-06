@@ -3,6 +3,7 @@ from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness, Renewal, StoreError
@@ -10,7 +11,6 @@ from tandem.errors import BACKOFF_FIRST_SECONDS
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.keeping import EVERY, HOLDER, LASTS, LONG_EVERY, LONG_LASTS
 from tests.support.leases import liveness_of, until_gone
-from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import until, within
@@ -56,7 +56,7 @@ async def test_kept_renews_while_its_body_runs_and_writes_no_line_for_a_renewal_
     redis_url: str,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LEASE-11, LOG-19."""
     client = make_client(redis_url)
@@ -67,8 +67,8 @@ async def test_kept_renews_while_its_body_runs_and_writes_no_line_for_a_renewal_
         await until_redis_ms(client, await redis_ms(client) + two_lasts_ms)
         assert await liveness_of(leases, HOLDER) is Liveness.ALIVE
 
-    assert len(log_lines.of("lease_renewal.ended", "tandem.leases")) == 1
-    assert not log_lines.of("lease_keeping.ended", _LOGGER)
+    assert len(log_lines.events("lease_renewal.ended", logger="tandem.leases")) == 1
+    assert not log_lines.events("lease_keeping.ended", logger=_LOGGER)
 
 
 async def test_a_refusal_at_the_first_renewal_raises_out_of_the_entry(
@@ -161,7 +161,7 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     end_fails: bool,
     refused_store: StoreFailure,
     new_leases: Callable[..., Leases],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LEASE-15, LOG-19."""
     leases = new_leases(refused_store.client, lasts=LASTS)
@@ -177,12 +177,12 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     else:
         await hold_then_exit()
 
-    (line,) = log_lines.of("lease_end.ended", "tandem.leases")
+    (line,) = log_lines.events("lease_end.ended", logger="tandem.leases")
     assert line["level"] == ("error" if end_fails else "info")
     assert line["outcome"] == ("failed" if end_fails else "ok")
     assert line.get("error_type") == (StoreError.__name__ if end_fails else None)
     assert (line["lease_family"], line["holder_id"]) == ("owner", HOLDER)
-    assert not log_lines.of("lease_end.failed", "tandem.leases")
+    assert not log_lines.events("lease_end.failed", logger="tandem.leases")
 
 
 @pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
@@ -192,7 +192,7 @@ async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_pr
     redis_url: str,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LEASE-15, LOG-9."""
     leases = new_leases(proxied_refusal.client, lasts=LONG_LASTS)
@@ -210,7 +210,7 @@ async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_pr
         assert await liveness_of(reader, HOLDER) is Liveness.ALIVE
     else:
         await until_gone(reader, HOLDER)
-    failures = log_lines.of("lease_end.failed", "tandem.leases")
+    failures = log_lines.events("lease_end.failed", logger="tandem.leases")
     assert len(failures) == (1 if end_fails else 0)
     for failure in failures:
         assert failure["level"] == "error"

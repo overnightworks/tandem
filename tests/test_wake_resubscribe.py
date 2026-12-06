@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import pytest
 import redis
+from logline.testing import LogStream
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import ConstantBackoff
@@ -12,7 +13,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from tandem import Wake, WakeChannel
 from tests.support.child_process import read_line, start, stop
 from tests.support.host import ScenarioHost
-from tests.support.logs import LogLines
+from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
 from tests.support.waiting import elapsed, within
@@ -137,7 +138,7 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
     make_client: Callable[..., Redis],
     key_prefix: str,
     redis_url: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: WAKE-26, LOG-14, LOG-15."""
     publisher = WakeChannel(make_client(redis_url), key_prefix=key_prefix)
@@ -157,7 +158,7 @@ async def test_an_outage_beyond_the_retry_budget_ends_in_one_resubscribed_after_
     subscription = [
         line
         for line in log_lines.of_logger("tandem.wake")
-        if line["event"].startswith("wake_subscription.")
+        if field(line, "event", str).startswith("wake_subscription.")
     ]
     lost = [line for line in subscription if line["event"] == "wake_subscription.lost"]
     assert [line["event"] for line in (subscription[0], subscription[-1])] == [

@@ -5,10 +5,11 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from logline import Outcome
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Leases, StoreError
-from tests.support.logs import LogLines
+from tests.support.log_fields import field
 from tests.support.waiting import within
 
 type LeaseCall = Callable[[Leases], Awaitable[object]]
@@ -29,7 +30,7 @@ async def test_every_lease_call_the_host_awaits_writes_one_line_with_its_outcome
     redis_url: str,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOG-3, LOG-4, LOG-18, LOG-21."""
     call, holder = _LEASE_CALLS[event]
@@ -39,14 +40,14 @@ async def test_every_lease_call_the_host_awaits_writes_one_line_with_its_outcome
     with pytest.raises(StoreError):
         await call(refused)
 
-    done, failed = log_lines.of(event, "tandem.leases")
+    done, failed = log_lines.events(event, logger="tandem.leases")
     assert done["level"] == "info"
     assert done["outcome"] == Outcome.OK
     assert failed["level"] == "error"
     assert failed["outcome"] == Outcome.FAILED
     assert failed["error_type"] == StoreError.__name__
-    assert done["duration_ms"] >= 0
-    assert failed["duration_ms"] >= 0
+    assert field(done, "duration_ms", float) >= 0
+    assert field(failed, "duration_ms", float) >= 0
     for line in (done, failed):
         assert line["lease_family"] == "owner"
         assert line.get("holder_id") == holder

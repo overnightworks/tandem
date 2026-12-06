@@ -3,12 +3,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import ConstantBackoff, NoBackoff
 
 from tandem import Wake, WakeChannel
-from tests.support.logs import LogLines
 from tests.support.numbered_publisher import NumberedPublisher
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader, Resynced
@@ -23,7 +23,7 @@ class Disruption:
 
     retry: Retry
     begin: Callable[[TcpProxy, Redis, str], Awaitable[None]]
-    release_when: Callable[[LogLines], Awaitable[None]]
+    release_when: Callable[[LogStream], Awaitable[None]]
 
 
 async def _kill_and_hold(proxy: TcpProxy, observer: Redis, key_prefix: str) -> None:
@@ -37,12 +37,12 @@ async def _cut(proxy: TcpProxy, observer: Redis, key_prefix: str) -> None:
     proxy.cut()
 
 
-async def _at_once(log_lines: LogLines) -> None:
+async def _at_once(log_lines: LogStream) -> None:
     return None
 
 
-async def _after_the_retry_budget(log_lines: LogLines) -> None:
-    await log_lines.await_of("wake_subscription.lost", "tandem.wake")
+async def _after_the_retry_budget(log_lines: LogStream) -> None:
+    await within(log_lines.await_for("wake_subscription.lost", logger="tandem.wake"))
 
 
 DISRUPTIONS = {
@@ -64,7 +64,7 @@ async def test_every_message_of_the_replacement_subscription_follows_its_resubsc
     observer: Redis,
     redis_url: str,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: WAKE-11, WAKE-26."""
     reader_client = make_client(proxy.url, retry=disruption.retry)

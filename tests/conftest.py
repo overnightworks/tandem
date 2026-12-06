@@ -1,7 +1,5 @@
 import fcntl
-import io
 import os
-import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import timedelta
@@ -9,7 +7,7 @@ from typing import Any
 
 import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
-from logline.testing import configured
+from logline.testing import LogStream, captured
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
@@ -21,7 +19,6 @@ from tandem.testing import settle_epoch
 from tests.support.backends import Backend
 from tests.support.deadlines import TwoPods
 from tests.support.locks import FAMILY
-from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.serving import DueEntry, LapseEntry
 from tests.support.slots import FAMILY as SLOT_FAMILY
@@ -48,13 +45,10 @@ def key_prefix() -> str:
 
 
 @pytest.fixture
-def log_lines(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogLines]:
+def log_lines() -> Iterator[LogStream]:
     """The host's logging as the fleet runs it: logline's JSON lines at the debug level."""
-    stdout = io.StringIO()
-    monkeypatch.setattr(sys, "stdout", stdout)
-    monkeypatch.setenv("LOG_LEVEL", "debug")
-    with configured("tandem-tests"):
-        yield LogLines(stdout)
+    with captured("tandem-tests", level="debug") as stream:
+        yield stream
 
 
 @pytest.fixture(params=["redis", "fake"])

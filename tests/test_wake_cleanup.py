@@ -2,11 +2,11 @@ import asyncio
 from collections.abc import Callable
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import WakeChannel
 from tandem.keys import wake_channel
-from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
 from tests.support.waiting import BOUND, until, within
@@ -59,14 +59,14 @@ async def test_cancelling_after_the_subscription_was_lost_leaves_no_connection_a
     proxied_client: Redis,
     observer: Redis,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: WAKE-17."""
     tasks_before = asyncio.all_tasks()
     async with Reader(WakeChannel(proxied_client, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
         proxy.cut()
-        await log_lines.await_of("wake_subscription.lost", "tandem.wake")
+        await within(log_lines.await_for("wake_subscription.lost", logger="tandem.wake"))
     assert not reader.running
     await _nothing_is_left(observer, key_prefix, tasks_before, proxy)
 
