@@ -671,10 +671,12 @@ Twelve duties remain: one for the wake, two for deadlines, five for leases, thre
    `on_resync` and at its periodic idempotent reconcile, and reads GONE as the signal that nobody renews. The
    limits are those of duty 3: a `FLUSHALL` on an open subscription and a host without a wake channel are
    repaired only by the reconcile period.
-8. **Run `serve_lapses` on at least one pod of every lease family, because it is the family's sweeper.**
+8. **Run `serve_lapses` at all times on at least one pod of every lease family, independent of what that pod
+   holds, because it is the family's sweeper.**
    `serve_lapses` sweeps the expired leases into the lapse queue and hands each lapse to a handler. Without it
    expired holders stay in the family's keys and its lapse queue grows; a host that does nothing on a lapse
-   runs it with a `handle` that does nothing.
+   runs it with a `handle` that does nothing. A sweeper tied to a hold handles no lapse once every holder has
+   died.
 9. **Fence the work under a lock with its generation, because a lock can be lost under its holder:** `held` stops
    the block at a loss, or only tells a block that fences itself; a host that calls `extend` itself stops at its
    first `False` (LOCK-10, LOCK-11); work that went on after the loss is refused by the host's own store.
