@@ -197,9 +197,7 @@ class _LapseLines:
         return timer
 
     def handling_timer(self, fields: Mapping[str, str]) -> StepTimer:
-        timer = StepTimer("lapse_handling.ended", logger)
-        timer.add(**fields)
-        return timer
+        return _step_timer("lapse_handling.ended", fields)
 
     def handler_failed(self, fields: Mapping[str, str], error: Exception) -> None:
         logger.error(
@@ -217,16 +215,18 @@ def _lease_fields(family: str, holder: str) -> dict[str, str]:
     return {**_family_fields(family), "holder_id": holder}
 
 
-def _family_step_timer(event: str, family: str) -> StepTimer:
+def _step_timer(event: str, fields: Mapping[str, str]) -> StepTimer:
     timer = StepTimer(event, logger)
-    timer.add(**_family_fields(family))
+    timer.add(**fields)
     return timer
+
+
+def _family_step_timer(event: str, family: str) -> StepTimer:
+    return _step_timer(event, _family_fields(family))
 
 
 def _lease_step_timer(event: str, family: str, holder: str) -> StepTimer:
-    timer = StepTimer(event, logger)
-    timer.add(**_lease_fields(family, holder))
-    return timer
+    return _step_timer(event, _lease_fields(family, holder))
 
 
 @dataclass
