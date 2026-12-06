@@ -193,6 +193,13 @@ the commands and the rules for waits and outages.
 - A lapse leaves the expiry ZSET for the lapse queue in the script that notices it, so a claim on a lapse
   never touches the expiry that decides ALIVE. The serving loop extends every pending claim of its batch, so
   claims do not run out while earlier handlers run.
+- A hold surely runs until loop time just before the last call that succeeded, plus its span, because Redis
+  stamps the end no earlier than the call's start. A `StoreError` leaves that time unchanged, and a refusal
+  loses the hold. `deadlines` (a claim's `surely_until`) and `locks` (the `asyncio.timeout_at` of `held`) each
+  keep their own mechanism: `locks` reschedules a timeout and cancels a hung call, `deadlines` keeps a float it
+  polls and only marks the claim not kept, and a class over both would hide that difference. Both read the
+  loop clock through `keeping.loop_time`. Reopen it when a third hold kind needs the rule or the two
+  mechanisms converge.
 
 ## 7. Not chosen
 

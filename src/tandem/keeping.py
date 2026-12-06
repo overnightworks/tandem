@@ -17,6 +17,11 @@ from logline import StepTimer
 from tandem.errors import StoreError, failure_reason
 
 
+def loop_time() -> float:
+    """The running loop's clock, the one reading every hold's run-out rule starts from."""
+    return asyncio.get_running_loop().time()
+
+
 class Liveness(StrEnum):
     ALIVE = "alive"
     GONE = "gone"

@@ -15,6 +15,7 @@ from tandem.client import Client
 from tandem.keeping import (
     Liveness,
     finished_despite_cancellation,
+    loop_time,
     paused_until_stopped,
     repeat_until_stopped,
 )
@@ -237,8 +238,7 @@ class Locks:
     async def _held(
         self, name: str, generation: str, every: timedelta, cancel_on_loss: bool
     ) -> AsyncIterator[None]:
-        loop = asyncio.get_running_loop()
-        entry_started = loop.time()
+        entry_started = loop_time()
         if not await self.extend(name, generation):
             raise LockLost
         keeping = _Keeping(asyncio.current_task() if cancel_on_loss else None)
@@ -282,7 +282,7 @@ class Locks:
             logger.warning("lock.lost", extra=self._fields())
 
         async def extend() -> bool:
-            started = asyncio.get_running_loop().time()
+            started = loop_time()
             if await self._extend_untimed(name, generation):
                 run_out.reschedule(started + lasts_seconds)
                 return True

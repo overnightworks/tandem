@@ -11,7 +11,7 @@ from logline import StepTimer, unit_trace
 
 from tandem.client import Client
 from tandem.errors import Backoff, StoreError
-from tandem.keeping import FailedRuns
+from tandem.keeping import FailedRuns, loop_time
 from tandem.keys import DeadlineKeys, deadline_keys
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_span, milliseconds
@@ -254,10 +254,6 @@ class _DeadlineLines:
         )
 
 
-def _loop_time() -> float:
-    return asyncio.get_running_loop().time()
-
-
 @dataclass
 class _Claim:
     """What a handling knows of its claim: when it surely still runs, in loop time, which is just
@@ -270,7 +266,7 @@ class _Claim:
 
     def report_unless_kept(self, timer: StepTimer) -> None:
         """Mark the handling's line when the claim was lost or may have run out by now."""
-        if self.lost or _loop_time() >= self.surely_until:
+        if self.lost or loop_time() >= self.surely_until:
             timer.degraded()
             timer.add(claim_kept=False)
 
@@ -387,7 +383,7 @@ class _Serving:
         return {} if self._due_fields is None else self._due_fields(due)
 
     async def _claim_batch(self) -> dict[Due, _Claim]:
-        claimed_at = _loop_time()
+        claimed_at = loop_time()
         batch = await self._queue.claim_due(limit=_BATCH)
         return {due: _Claim(surely_until=claimed_at + self._claim_seconds) for due in batch}
 
@@ -446,7 +442,7 @@ class _Serving:
     async def _extend_claim(self, due: Due, claim: _Claim) -> None:
         """Extend the claim of `due`: a `StoreError` is tried again at the next tick, a refusal
         marks the claim lost."""
-        extension_began_at = _loop_time()
+        extension_began_at = loop_time()
         try:
             extended = await self._queue.extend(due)
         except StoreError:
