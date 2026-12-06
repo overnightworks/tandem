@@ -572,7 +572,6 @@ Ruled by the operator.
 
 Decided by the head.
 
-
 | ID | Event | Logger | Level | Fields |
 |---|---|---|---|---|
 | LOG-4 | `lease_state_read.ended`, `lease_roster_read.ended` | `tandem.leases` | info; error when it failed | `outcome`, `duration_ms`, `lease_family`; `error_type` when failed |
