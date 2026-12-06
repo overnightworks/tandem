@@ -36,18 +36,15 @@ tools out of it.
 
 ```mermaid
 flowchart TD
-    subgraph L0["Test kit (nothing in tandem imports it)"]
-        testing["testing"]
-    end
-
     subgraph L1["Top primitives (independent peers)"]
         locks["locks"]
         leases["leases"]
     end
 
-    subgraph L2["Core primitives"]
+    subgraph L2["Core primitives and test helpers"]
         deadlines["deadlines"]
         slots["slots"]
+        testing["testing"]
     end
 
     subgraph L3["Shared loops and wake"]
@@ -90,7 +87,7 @@ flowchart TD
     wake --> spans
 ```
 
-*Module layers and enforced import boundaries: all imports run strictly downward, and `testing` alone sits in the top layer, so no sibling module imports it, while a separate contract keeps the package root from importing it; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` (derived from `.importlinter` and `src/tandem/*.py`).*
+*Module layers and enforced import boundaries: all imports run strictly downward, so the layers keep `testing` from its siblings and every lower module, while a forbidden contract keeps it from the package root, `locks` and `leases`; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` (derived from `.importlinter` and `src/tandem/*.py`).*
 
 Module owners in `tandem`:
 

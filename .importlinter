@@ -33,19 +33,20 @@ type = layers
 containers =
     tandem
 layers =
-    testing
     locks
     leases
-    deadlines | slots
+    deadlines | slots | testing
     keeping | wake
     script
     spans | errors | keys | lua | client
 
-[importlinter:contract:tandem-root-imports-no-testing-kit]
-name = the package root does not import the testing kit
+[importlinter:contract:tandem-testing-kit-has-no-upper-importer]
+name = the package root, locks and leases do not import the testing kit
 type = forbidden
 source_modules =
     tandem
+    tandem.locks
+    tandem.leases
 forbidden_modules =
     tandem.testing
 as_packages = False
