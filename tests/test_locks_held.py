@@ -300,7 +300,7 @@ async def _lost_at_the_run_out(
     locks: Locks, generation: str, every: timedelta, begin_trouble: Callable[[], Awaitable[None]]
 ) -> float:
     """Hold the lock, begin the trouble inside the block, and return the seconds from the entry
-    until `LockLost` ended the block: no extension succeeded after the entry's own."""
+    until `LockLost` ended the block: no extension succeeds once `begin_trouble` has run."""
     loop = asyncio.get_running_loop()
     entered_at = loop.time()
     with pytest.raises(LockLost):
