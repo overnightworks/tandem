@@ -192,12 +192,14 @@ class _LapseLines:
         return {"lapse_count": claimed, "failed_count": failed}
 
     def round_timer(self) -> StepTimer:
-        timer = _family_step_timer("lapse_round.ended", self._family)
-        timer.add(**self.round_counts(0, 0))
-        return timer
+        return StepTimer(
+            "lapse_round.ended", logger, lease_family=self._family, **self.round_counts(0, 0)
+        )
 
     def handling_timer(self, fields: Mapping[str, str]) -> StepTimer:
-        return _step_timer("lapse_handling.ended", fields)
+        timer = StepTimer("lapse_handling.ended", logger)
+        timer.add(**fields)
+        return timer
 
     def handler_failed(self, fields: Mapping[str, str], error: Exception) -> None:
         logger.error(
@@ -207,26 +209,8 @@ class _LapseLines:
         )
 
 
-def _family_fields(family: str) -> dict[str, str]:
-    return {"lease_family": family}
-
-
 def _lease_fields(family: str, holder: str) -> dict[str, str]:
-    return {**_family_fields(family), "holder_id": holder}
-
-
-def _step_timer(event: str, fields: Mapping[str, str]) -> StepTimer:
-    timer = StepTimer(event, logger)
-    timer.add(**fields)
-    return timer
-
-
-def _family_step_timer(event: str, family: str) -> StepTimer:
-    return _step_timer(event, _family_fields(family))
-
-
-def _lease_step_timer(event: str, family: str, holder: str) -> StepTimer:
-    return _step_timer(event, _lease_fields(family, holder))
+    return {"lease_family": family, "holder_id": holder}
 
 
 @dataclass
@@ -278,7 +262,9 @@ class Leases:
         a renewal that a reply lost under the client's `Retry` replayed still reads as the start it
         was.
         """
-        async with _lease_step_timer("lease_renewal.ended", self._family, holder):
+        async with StepTimer(
+            "lease_renewal.ended", logger, lease_family=self._family, holder_id=holder
+        ):
             return await self._renew_untimed(holder)
 
     async def _renew_untimed(self, holder: str) -> Renewal:
@@ -294,7 +280,9 @@ class Leases:
 
     async def end(self, holder: str, generation: str) -> bool:
         """End the live lease of `generation`, its lapse due now; else change nothing."""
-        async with _lease_step_timer("lease_end.ended", self._family, holder):
+        async with StepTimer(
+            "lease_end.ended", logger, lease_family=self._family, holder_id=holder
+        ):
             return await self._end_untimed(holder, generation)
 
     async def _end_untimed(self, holder: str, generation: str) -> bool:
@@ -307,7 +295,7 @@ class Leases:
         A holder is ALIVE with its generation and the time left, GONE, or UNKNOWN right after a
         Redis restart. A generation lets `end` the lease: an app keeps it to itself.
         """
-        async with _family_step_timer("lease_state_read.ended", self._family):
+        async with StepTimer("lease_state_read.ended", logger, lease_family=self._family):
             if not holders:
                 return {}
             names = list(holders)
@@ -319,7 +307,7 @@ class Leases:
 
     async def live(self) -> Roster:
         """Every live holder, with whether the roster is complete (`settled`), in one read."""
-        async with _family_step_timer("lease_roster_read.ended", self._family):
+        async with StepTimer("lease_roster_read.ended", logger, lease_family=self._family):
             reply = cast(list[object], await self._scripts.run(_LIVE))
         return Roster(
             holders=frozenset(self._scripts.text(holder) for holder in reply[1:]),
@@ -347,7 +335,9 @@ class Leases:
         try:
             yield hold
         finally:
-            async with _lease_step_timer("lease_end.ended", self._family, holder):
+            async with StepTimer(
+                "lease_end.ended", logger, lease_family=self._family, holder_id=holder
+            ):
                 await finished_despite_cancellation(
                     asyncio.create_task(self._finish(stopping, renewer, holder, hold)),
                     functools.partial(self._log_end_failed, holder),
@@ -377,7 +367,9 @@ class Leases:
             stopping,
             every_seconds,
             renew,
-            lambda: _lease_step_timer("lease_keeping.ended", self._family, holder),
+            lambda: StepTimer(
+                "lease_keeping.ended", logger, lease_family=self._family, holder_id=holder
+            ),
         )
 
     async def serve_lapses(

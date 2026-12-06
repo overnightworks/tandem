@@ -1,6 +1,5 @@
 """Spans: the checks and the Redis millisecond form of the `timedelta`s a host passes."""
 
-import math
 from datetime import timedelta
 
 _MILLISECOND = timedelta(milliseconds=1)
@@ -21,4 +20,5 @@ def checked_span(value: timedelta, *, argument: str) -> timedelta:
 
 
 def milliseconds(span: timedelta) -> int:
-    return math.ceil(span / _MILLISECOND)
+    whole, remainder = divmod(span, _MILLISECOND)
+    return whole + bool(remainder)
