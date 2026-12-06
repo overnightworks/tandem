@@ -4,12 +4,12 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from logline import current_traceparent, unit_trace
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import StoreError, Wake, WakeChannel, checked_segment
 from tandem.keys import wake_channel
 from tests.support.backends import Backend
-from tests.support.logs import LogLines
 from tests.support.reader import Reader, Resynced
 from tests.support.waiting import BOUND, BOUND_SECONDS, block_loop_for, until
 
@@ -119,7 +119,7 @@ async def test_a_payload_that_is_no_frame_is_skipped_and_the_next_wake_still_arr
     redis_url: str,
     make_client: Callable[..., Redis],
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: WAKE-25, WAKE-28, WAKE-29, LOG-17."""
     publisher = make_client(redis_url)
@@ -132,7 +132,7 @@ async def test_a_payload_that_is_no_frame_is_skipped_and_the_next_wake_still_arr
         assert reader.drain() == []
 
     assert wake.address == "orders/7"
-    (skipped,) = log_lines.of("wake_payload.skipped", "tandem.wake")
+    (skipped,) = log_lines.events("wake_payload.skipped", logger="tandem.wake")
     assert skipped["level"] == "warning"
     assert skipped["reason"] == "malformed_frame"
     assert skipped["payload_bytes"] == len(payload)
@@ -238,7 +238,7 @@ async def test_a_payload_that_is_no_utf8_is_skipped_and_the_next_wake_still_arri
     redis_url: str,
     make_client: Callable[..., Redis],
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: WAKE-28, WAKE-29, LOG-17."""
     malformed_text = "malformed-wake"
@@ -256,12 +256,12 @@ async def test_a_payload_that_is_no_utf8_is_skipped_and_the_next_wake_still_arri
         assert reader.running
 
     assert wake == Wake("orders/7")
-    (skipped,) = log_lines.of("wake_payload.skipped", "tandem.wake")
+    (skipped,) = log_lines.events("wake_payload.skipped", logger="tandem.wake")
     assert skipped["level"] == "warning"
     assert skipped["reason"] == "invalid_utf8"
     assert skipped["payload_bytes"] == len(malformed)
-    log_lines.assert_none_holds(malformed_text)
-    log_lines.assert_none_holds("orders/7")
+    log_lines.assert_no_secret(malformed_text, logger_prefix="tandem.")
+    log_lines.assert_no_secret("orders/7", logger_prefix="tandem.")
 
 
 async def test_channels_of_distinct_prefixes_on_one_redis_never_hear_each_other(

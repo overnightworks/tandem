@@ -2,13 +2,14 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from logline import Outcome, current_traceparent, unit_trace
+from logline.testing import LogStream
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
 from tandem import StoreError, Wake, WakeChannel
 from tests.support.host import ScenarioHost
-from tests.support.logs import LogLines
+from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
 from tests.support.waiting import within
@@ -114,7 +115,7 @@ async def test_a_publish_writes_one_line_in_the_hosts_trace_whether_it_succeeds_
     redis_url: str,
     make_client: Callable[..., Redis],
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOG-7."""
     accepted = WakeChannel(make_client(redis_url), key_prefix=key_prefix)
@@ -127,14 +128,14 @@ async def test_a_publish_writes_one_line_in_the_hosts_trace_whether_it_succeeds_
         with pytest.raises(StoreError):
             await refused.publish("orders/7")
 
-    done, failed = log_lines.of("wake_publication.ended", "tandem.wake")
+    done, failed = log_lines.events("wake_publication.ended", logger="tandem.wake")
     assert done["level"] == "info"
     assert done["outcome"] == Outcome.OK
     assert failed["level"] == "error"
     assert failed["outcome"] == Outcome.FAILED
     assert failed["error_type"] == StoreError.__name__
-    assert done["duration_ms"] >= 0
-    assert failed["duration_ms"] >= 0
+    assert field(done, "duration_ms", float) >= 0
+    assert field(failed, "duration_ms", float) >= 0
     assert done["trace_id"] == traceparent.split("-")[1]
     assert failed["trace_id"] == traceparent.split("-")[1]
-    log_lines.assert_none_holds("orders/7")
+    log_lines.assert_no_secret("orders/7", logger_prefix="tandem.")

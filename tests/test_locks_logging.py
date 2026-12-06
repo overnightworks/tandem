@@ -4,10 +4,10 @@ from typing import Any
 
 import pytest
 from logline import Outcome
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Locks, Slots, StoreError
-from tests.support.logs import LogLines
 from tests.support.slots import POOL
 
 
@@ -46,7 +46,7 @@ async def test_every_lock_or_slot_call_writes_one_line_with_its_outcome(
     make_client: Callable[..., Redis],
     new_locks: Callable[..., Locks],
     new_slots: Callable[..., Slots],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOG-5, LOG-6."""
     case = _CALLS[event]
@@ -57,7 +57,7 @@ async def test_every_lock_or_slot_call_writes_one_line_with_its_outcome(
     with pytest.raises(StoreError):
         await case.invoke(refused)
 
-    done, failed = log_lines.of(event, case.structure.logger)
+    done, failed = log_lines.events(event, logger=case.structure.logger)
     assert done["level"] == "info"
     assert done["outcome"] == Outcome.OK
     assert failed["level"] == "error"

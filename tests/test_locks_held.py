@@ -7,13 +7,14 @@ from typing import Any
 
 import pytest
 from logline import Outcome, current_traceparent, unit_trace
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Liveness, LockLost, Locks, StoreError
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS, RIDE_OUT_LASTS
 from tests.support.locks import FAMILY, expiry_of, wipe
-from tests.support.logs import LogLines
+from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import BOUND_SECONDS, elapsed, until, within
@@ -78,21 +79,21 @@ async def _acquired(locks: Locks) -> str:
 
 
 async def test_held_extends_before_its_block_runs_then_every_every_and_releases_at_exit(
-    pod: Locks, observer: Redis, log_lines: LogLines
+    pod: Locks, observer: Redis, log_lines: LogStream
 ):
     """Spec: LOCK-12, LOG-36."""
     generation = await _acquired(pod)
 
     async with pod.held(LOCK_NAME, generation, every=EVERY):
-        assert len(log_lines.of("lock_extension.ended", _LOGGER)) == 1
+        assert len(log_lines.events("lock_extension.ended", logger=_LOGGER)) == 1
         two_lasts_ms = 2 * LASTS // timedelta(milliseconds=1)
         await until_redis_ms(observer, await redis_ms(observer) + two_lasts_ms)
         assert (await pod.state(LOCK_NAME)).generation == generation
 
     assert (await pod.state(LOCK_NAME)).liveness is Liveness.GONE
-    assert len(log_lines.of("lock_extension.ended", _LOGGER)) == 1
-    assert len(log_lines.of("lock_release.ended", _LOGGER)) == 1
-    assert not log_lines.of("lock_keeping.ended", _LOGGER)
+    assert len(log_lines.events("lock_extension.ended", logger=_LOGGER)) == 1
+    assert len(log_lines.events("lock_release.ended", logger=_LOGGER)) == 1
+    assert not log_lines.events("lock_keeping.ended", logger=_LOGGER)
 
 
 @pytest.mark.parametrize(
@@ -153,7 +154,7 @@ async def test_a_refusal_at_the_entry_raises_store_error_and_the_body_does_not_r
 
 
 async def test_a_loss_in_cancel_mode_ends_the_block_with_lock_lost_and_releases_nothing(
-    pod: Locks, observer: Redis, key_prefix: str, log_lines: LogLines
+    pod: Locks, observer: Redis, key_prefix: str, log_lines: LogStream
 ):
     """Spec: LOCK-16, LOCK-18, LOCK-19, LOG-34."""
     generation = await _acquired(pod)
@@ -172,11 +173,11 @@ async def test_a_loss_in_cancel_mode_ends_the_block_with_lock_lost_and_releases_
 
     assert lost.value.__suppress_context__
     assert task.cancelling() == 0
-    (line,) = log_lines.of("lock.lost", _LOGGER)
+    (line,) = log_lines.events("lock.lost", logger=_LOGGER)
     assert (line["level"], line["lock_family"]) == ("warning", FAMILY)
-    assert not log_lines.of("lock_release.ended", _LOGGER)
-    log_lines.assert_none_holds(generation)
-    log_lines.assert_none_holds(LOCK_NAME)
+    assert not log_lines.events("lock_release.ended", logger=_LOGGER)
+    log_lines.assert_no_secret(generation, logger_prefix="tandem.")
+    log_lines.assert_no_secret(LOCK_NAME, logger_prefix="tandem.")
 
 
 @pytest.mark.parametrize(
@@ -275,7 +276,7 @@ async def test_a_loss_in_tell_only_mode_is_only_told_and_the_block_exits_in_anot
     pod: Locks,
     observer: Redis,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-16, LOCK-22, LOG-34."""
     generation = await _acquired(pod)
@@ -287,14 +288,14 @@ async def test_a_loss_in_tell_only_mode_is_only_told_and_the_block_exits_in_anot
     )
 
     await wipe(observer, key_prefix)
-    (line,) = await log_lines.await_of("lock.lost", _LOGGER)
+    (line,) = await within(log_lines.await_for("lock.lost", logger=_LOGGER))
     await elapsed(3 * EVERY.total_seconds())
     await asyncio.create_task(stack.aclose())
 
     assert (line["level"], line["lock_family"]) == ("warning", FAMILY)
     assert task.cancelling() == 0
-    assert not log_lines.of("lock_release.ended", _LOGGER)
-    assert len(log_lines.of("lock.lost", _LOGGER)) == 1
+    assert not log_lines.events("lock_release.ended", logger=_LOGGER)
+    assert len(log_lines.events("lock.lost", logger=_LOGGER)) == 1
 
 
 _NEAR_LASTS = timedelta(milliseconds=550)  # one pause fits before the deadline, a second does not
@@ -318,13 +319,13 @@ async def _lost_at_the_run_out(
     return loop.time() - entered_at
 
 
-def _assert_lost_once_and_nothing_released(log_lines: LogLines, generation: str) -> None:
-    (line,) = log_lines.of("lock.lost", _LOGGER)
+def _assert_lost_once_and_nothing_released(log_lines: LogStream, generation: str) -> None:
+    (line,) = log_lines.events("lock.lost", logger=_LOGGER)
     assert (line["level"], line["lock_family"]) == ("warning", FAMILY)
-    assert not log_lines.of("lock_release.ended", _LOGGER)
-    assert not log_lines.of("lock_release.failed", _LOGGER)
-    log_lines.assert_none_holds(generation)
-    log_lines.assert_none_holds(LOCK_NAME)
+    assert not log_lines.events("lock_release.ended", logger=_LOGGER)
+    assert not log_lines.events("lock_release.failed", logger=_LOGGER)
+    log_lines.assert_no_secret(generation, logger_prefix="tandem.")
+    log_lines.assert_no_secret(LOCK_NAME, logger_prefix="tandem.")
 
 
 @pytest.mark.parametrize(
@@ -336,7 +337,7 @@ async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_th
     every: timedelta,
     store_failure: StoreFailure,
     new_locks: Callable[..., Locks],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-38."""
     locks = new_locks(store_failure.client, lasts=LASTS)
@@ -346,7 +347,7 @@ async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_th
 
     assert seconds >= LASTS.total_seconds()
     assert await store_failure.failures() <= LASTS // every  # no attempt came after the deadline
-    failures = log_lines.of("lock_keeping.ended", _LOGGER)
+    failures = log_lines.events("lock_keeping.ended", logger=_LOGGER)
     assert [(line["level"], line["outcome"]) for line in failures] == [
         ("warning", Outcome.FAILED)
     ] * len(failures)
@@ -391,7 +392,7 @@ async def test_an_extension_that_stalls_is_cut_off_at_the_deadline_and_the_lock_
     proxy: TcpProxy,
     proxied_client: Redis,
     new_locks: Callable[..., Locks],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-15, LOCK-16, LOG-33, LOG-34, LOG-38."""
     locks = new_locks(proxied_client, lasts=LASTS)
@@ -405,12 +406,12 @@ async def test_an_extension_that_stalls_is_cut_off_at_the_deadline_and_the_lock_
     # the call was in flight when the deadline cut it off
     await within(proxy.replies_stalled() if replies else proxy.requests_stalled())
     assert seconds >= LASTS.total_seconds()
-    assert not log_lines.of("lock_keeping.ended", _LOGGER)
+    assert not log_lines.events("lock_keeping.ended", logger=_LOGGER)
     _assert_lost_once_and_nothing_released(log_lines, generation)
 
 
 async def test_the_exit_waiting_on_an_extension_that_stalls_returns_at_the_deadline(
-    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogLines
+    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogStream
 ):
     """Spec: LOCK-16, LOCK-17, LOG-34."""
     locks = new_locks(proxied_client, lasts=LASTS)
@@ -431,7 +432,7 @@ async def test_the_exit_waiting_on_an_extension_that_stalls_returns_at_the_deadl
 async def test_a_run_out_without_cancel_on_loss_does_not_cancel_the_block_and_releases_nothing(
     store_failure: StoreFailure,
     new_locks: Callable[..., Locks],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-15, LOCK-16, LOCK-22, LOG-34."""
     locks = new_locks(store_failure.client, lasts=LASTS)
@@ -441,7 +442,7 @@ async def test_a_run_out_without_cancel_on_loss_does_not_cancel_the_block_and_re
 
     async with locks.held(LOCK_NAME, generation, every=EVERY, cancel_on_loss=False):
         await store_failure.begin()
-        await log_lines.await_of("lock.lost", _LOGGER)
+        await within(log_lines.await_for("lock.lost", logger=_LOGGER))
         await elapsed(3 * EVERY.total_seconds())  # a cancel would have landed by now
 
     assert task.cancelling() == 0
@@ -459,7 +460,7 @@ async def test_a_false_from_an_extension_in_flight_at_the_exit_changes_neither_e
     proxied_pod: Locks,
     key_prefix: str,
     observer: Redis,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-16, LOCK-17."""
     generation = await _acquired(proxied_pod)
@@ -482,12 +483,12 @@ async def test_a_false_from_an_extension_in_flight_at_the_exit_changes_neither_e
 
     assert isinstance(result, ValueError) if raises else result is None
     assert task.cancelling() == 0
-    assert len(log_lines.of("lock.lost", _LOGGER)) == 1
-    assert not log_lines.of("lock_release.ended", _LOGGER)
+    assert len(log_lines.events("lock.lost", logger=_LOGGER)) == 1
+    assert not log_lines.events("lock_release.ended", logger=_LOGGER)
 
 
 async def test_the_exit_waits_for_an_extension_in_flight_before_it_releases(
-    proxy: TcpProxy, proxied_pod: Locks, log_lines: LogLines
+    proxy: TcpProxy, proxied_pod: Locks, log_lines: LogStream
 ):
     """Spec: LOCK-17."""
     generation = await _acquired(proxied_pod)
@@ -504,11 +505,11 @@ async def test_the_exit_waits_for_an_extension_in_flight_before_it_releases(
     await task
 
     assert (await proxied_pod.state(LOCK_NAME)).liveness is Liveness.GONE
-    assert not log_lines.of("lock.lost", _LOGGER)
+    assert not log_lines.events("lock.lost", logger=_LOGGER)
 
 
 async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_release_logs_it_once(
-    proxied_refusal: StoreFailure, new_locks: Callable[..., Locks], log_lines: LogLines
+    proxied_refusal: StoreFailure, new_locks: Callable[..., Locks], log_lines: LogStream
 ):
     """Spec: LOCK-17, LOG-35."""
     locks = new_locks(proxied_refusal.client, lasts=RIDE_OUT_LASTS)
@@ -530,7 +531,7 @@ async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_releas
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
-    (failure,) = log_lines.of("lock_release.failed", _LOGGER)
+    (failure,) = log_lines.events("lock_release.failed", logger=_LOGGER)
     assert failure["error_type"] == StoreError.__name__
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == [failure]
@@ -538,7 +539,7 @@ async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_releas
 
 async def test_the_release_line_is_written_in_the_trace_that_entered_held(
     pod: Locks,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-17, LOG-5."""
     generation = await _acquired(pod)
@@ -549,14 +550,14 @@ async def test_the_release_line_is_written_in_the_trace_that_entered_held(
         async with pod.held(LOCK_NAME, generation, every=EVERY):
             pass
 
-    (line,) = log_lines.of("lock_release.ended", _LOGGER)
+    (line,) = log_lines.events("lock_release.ended", logger=_LOGGER)
     assert line["trace_id"] == traceparent.split("-")[1]
 
 
 async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
     proxy: TcpProxy,
     proxied_pod: Locks,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-17."""
     generation = await _acquired(proxied_pod)
@@ -572,8 +573,8 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
     proxy.restore()
     await task
 
-    (line,) = log_lines.of("lock_release.ended", _LOGGER)
-    assert line["duration_ms"] < waited.total_seconds() * 1000
+    (line,) = log_lines.events("lock_release.ended", logger=_LOGGER)
+    assert field(line, "duration_ms", float) < waited.total_seconds() * 1000
 
 
 @pytest.mark.parametrize(
@@ -583,7 +584,7 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
     release_fails: bool,
     proxied_refusal: StoreFailure,
     new_locks: Callable[..., Locks],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-17, LOG-35."""
     locks = new_locks(proxied_refusal.client, lasts=LONG_LASTS)
@@ -607,7 +608,7 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
-    failures = log_lines.of("lock_release.failed", _LOGGER)
+    failures = log_lines.events("lock_release.failed", logger=_LOGGER)
     assert len(failures) == (1 if release_fails else 0)
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == failures
@@ -625,7 +626,7 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
     new_locks: Callable[..., Locks],
     observer: Redis,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-17, LOG-5, LOG-36."""
     locks = new_locks(make_client(await url_denying("flushall")), lasts=LASTS)
@@ -642,12 +643,12 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
     else:
         await hold_then_exit()
 
-    (line,) = log_lines.of("lock_release.ended", _LOGGER)
+    (line,) = log_lines.events("lock_release.ended", logger=_LOGGER)
     assert line["level"] == ("error" if release_fails else "info")
     assert line["outcome"] == (Outcome.FAILED if release_fails else Outcome.OK)
     assert line.get("error_type") == (StoreError.__name__ if release_fails else None)
     assert line["lock_family"] == FAMILY
-    assert not log_lines.of("lock_release.failed", _LOGGER)
+    assert not log_lines.events("lock_release.failed", logger=_LOGGER)
 
 
 async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the_lock_is_released(

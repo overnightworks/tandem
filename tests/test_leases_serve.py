@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from logline import Outcome
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
@@ -13,10 +14,10 @@ from tandem.leases import SWEEP_BATCH
 from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
-from tests.support.logs import LogLines
 from tests.support.proxy import TcpProxy
 from tests.support.serving import CLAIM_FOR, FAMILY, LASTS, LapseEntry
 from tests.support.store_failures import StoreFailure
+from tests.support.waiting import within
 
 
 async def _start_process(*arguments: str) -> asyncio.subprocess.Process:
@@ -73,7 +74,7 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
     new_leases: Callable[..., Leases],
     lapse_entry: LapseEntry,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LOG-11, LOG-26, LEASE-20."""
     leases = lapse_entry.plain(refused_store.client)
@@ -87,7 +88,7 @@ async def test_a_refusal_writes_one_failed_line_with_its_reason_and_serve_lapses
                 key_prefix, enabled=True, commands=[f"-{denied_while_handling}"]
             )
             running.release()
-        (failure, *_) = await log_lines.await_of("lapse_round.ended", _LOGGER)
+        (failure, *_) = await within(log_lines.await_for("lapse_round.ended", logger=_LOGGER))
         await refused_store.until_failed(2)
         assert not task.done()
 
@@ -108,7 +109,7 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
     new_leases: Callable[..., Leases],
     observer: Redis,
     key_prefix: str,
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: LEASE-16, LEASE-24."""
     client = make_client(redis_url)
@@ -122,7 +123,7 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
     async with serving(sweeping, warm_up):
         await warm_up.received()
         await lapse_entry.settle(client, sweeping)
-    await log_lines.await_of(lapse_entry.round_event, _LOGGER)
+    await within(log_lines.await_for(lapse_entry.round_event, logger=_LOGGER))
     holders = [f"pod-{number}" for number in range(2 * SWEEP_BATCH + 50)]
     for holder in holders:
         await renewer.renew(holder)
@@ -136,7 +137,9 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
         unswept = await observer.zcard(lease_keys(key_prefix, FAMILY).expiry)
         proxy.restore()
         await handled.received(len(holders))
-        _, mass_round = await log_lines.await_of(lapse_entry.round_event, _LOGGER, count=2)
+        _, mass_round = await within(
+            log_lines.await_for(lapse_entry.round_event, logger=_LOGGER, count=2)
+        )
 
     assert 0 < len(holders) - unswept <= SWEEP_BATCH
     assert mass_round[lapse_entry.count_field] == len(holders)

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from logline import Outcome, StepTimer
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Deadlines, Due, StoreError
@@ -18,9 +19,8 @@ from tests.support.deadlines import (
     store_error_behind_a_host_error,
     wait_redis_ms,
 )
-from tests.support.logs import LogLines
 from tests.support.serving import CLAIM_FOR, DueEntry
-from tests.support.waiting import until
+from tests.support.waiting import until, within
 
 LOGGER = DueEntry.logger
 _HOST_LOGGER = "host.handler"
@@ -30,7 +30,7 @@ async def test_a_handler_that_recurs_and_raises_is_not_retried_before_its_next_d
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-23."""
     client = make_client(redis_url)
@@ -44,7 +44,7 @@ async def test_a_handler_that_recurs_and_raises_is_not_retried_before_its_next_d
         raise RuntimeError("the handler fails")
 
     async with serving(deadlines, recurs_then_fails):
-        await log_lines.await_of("deadline_handling.ended", LOGGER)
+        await within(log_lines.await_for("deadline_handling.ended", logger=LOGGER))
         await wait_redis_ms(client, timedelta(milliseconds=2 * 300))
 
     assert len(calls) == 1
@@ -57,7 +57,7 @@ async def test_a_handler_that_recurs_and_returns_leaves_its_key_due_at_the_new_t
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-23."""
     client = make_client(redis_url)
@@ -71,7 +71,7 @@ async def test_a_handler_that_recurs_and_returns_leaves_its_key_due_at_the_new_t
     before_ms = await redis_ms(client)
     async with serving(deadlines, recurs):
         # The round ends after the batch's `done`, which found the claim already ended.
-        await log_lines.await_of("deadline_round.ended", LOGGER)
+        await within(log_lines.await_for("deadline_round.ended", logger=LOGGER))
     after_ms = await redis_ms(client)
 
     assert_waits_for(
@@ -96,7 +96,7 @@ async def test_a_store_error_from_reconcile_counts_into_the_streak_and_is_ridden
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-27, DEADLINE-25, LOG-29."""
     deadlines = new_deadlines(make_client(redis_url), claim_for=CLAIM_FOR)
@@ -109,7 +109,9 @@ async def test_a_store_error_from_reconcile_counts_into_the_streak_and_is_ridden
             raise failure()
 
     async with serving(deadlines, Handler[Due](), reconcile=reconcile) as task:
-        first, recovery = await log_lines.await_of("deadline_round.ended", LOGGER, count=2)
+        first, recovery = await within(
+            log_lines.await_for("deadline_round.ended", logger=LOGGER, count=2)
+        )
         assert not task.done()
 
     assert (first["level"], first["outcome"], first["reason"]) == (
@@ -124,7 +126,7 @@ async def test_a_reconcile_failure_that_is_no_store_error_ends_the_loop_without_
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-27, LOG-20."""
     deadlines = new_deadlines(make_client(redis_url), claim_for=CLAIM_FOR)
@@ -188,7 +190,7 @@ async def test_reconcile_runs_inside_the_trace_of_the_round_that_claims_after_it
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-27."""
     deadlines = new_deadlines(make_client(redis_url), claim_for=CLAIM_FOR)
@@ -199,9 +201,9 @@ async def test_reconcile_runs_inside_the_trace_of_the_round_that_claims_after_it
             await deadlines.arm("room-1", timedelta(0))
 
     async with serving(deadlines, handler, reconcile=arm_the_key):
-        (first_round, *_) = await log_lines.await_of("deadline_round.ended", LOGGER)
+        (first_round, *_) = await within(log_lines.await_for("deadline_round.ended", logger=LOGGER))
 
-    (first_reconcile, *_) = log_lines.of("host_reconcile.ended", _HOST_LOGGER)
+    (first_reconcile, *_) = log_lines.events("host_reconcile.ended", logger=_HOST_LOGGER)
     assert first_reconcile["trace_id"] is not None
     assert first_reconcile["trace_id"] == first_round["trace_id"]
 
@@ -240,7 +242,7 @@ async def test_cancelling_the_loop_cancels_the_handler_and_the_claim_runs_out_fo
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-28."""
     client = make_client(redis_url)
@@ -252,7 +254,7 @@ async def test_cancelling_the_loop_cancels_the_handler_and_the_claim_runs_out_fo
     async with serving(first, held) as task:
         (due,) = await held.received()
         task.cancel()
-        (handling,) = await log_lines.await_of("deadline_handling.ended", LOGGER)
+        (handling,) = await within(log_lines.await_for("deadline_handling.ended", logger=LOGGER))
     state = await state_of(client, first, "room-1")
     async with serving(second, other):
         (again,) = await other.received()
@@ -268,7 +270,7 @@ async def test_a_transition_the_handler_made_stands_when_the_loop_is_cancelled(
     redis_url: str,
     make_client: Callable[..., Redis],
     new_deadlines: Callable[..., Deadlines],
-    log_lines: LogLines,
+    log_lines: LogStream,
 ):
     """Spec: DEADLINE-28."""
     client = make_client(redis_url)
@@ -284,7 +286,7 @@ async def test_a_transition_the_handler_made_stands_when_the_loop_is_cancelled(
     async with serving(first, recurs_then_holds) as task:
         await held.received()
         task.cancel()
-        await log_lines.await_of("deadline_handling.ended", LOGGER)
+        await within(log_lines.await_for("deadline_handling.ended", logger=LOGGER))
     async with serving(second, other):
         await wait_redis_ms(client, timedelta(milliseconds=2 * 300))
 
