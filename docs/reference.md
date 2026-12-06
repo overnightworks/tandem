@@ -539,6 +539,8 @@ LAYOUT-1, LAYOUT-3, LAYOUT-8, LAYOUT-12 and WAKE-19 name literal keys and channe
 
 ## What tandem logs
 
+### Ruled log sentences
+
 Ruled by the operator.
 
 - LOG-1: Every line goes through the standard-library logger `tandem.<module>` as logline's event contract defines
@@ -552,14 +554,32 @@ Ruled by the operator.
 | ID | Event | Logger | Level | Fields |
 |---|---|---|---|---|
 | LOG-3 | `lease_renewal.ended`, `lease_end.ended` | `tandem.leases` | info; error when it failed | `outcome`, `duration_ms`, `lease_family`, `holder_id`; `error_type` when failed |
+| LOG-7 | `wake_publication.ended` | `tandem.wake` | info; error when it failed | `outcome`, `duration_ms`; `error_type` when failed |
+| LOG-11 | `lapse_round.ended`, one round of `serve_lapses` that claimed a lapse, or the first failure or the recovery of a run of failed rounds | `tandem.leases` | info; warning for the first failure of a run of failed rounds | `outcome`, `duration_ms`, `lease_family`, `lapse_count`, `failed_count`; `failed_run_count` on a recovery; `reason` (`outage` or `refused`) on a first failure |
+
+- LOG-18: `outcome` is `ok`, `failed` or `cancelled`; a failed call raises `StoreError` after its line, and a
+  `False` or `None` answer is `ok`.
+- LOG-21: A holder is an id (see duty 12), so `holder_id` is the holder string.
+- LOG-22: No line carries a generation, a lock's name, a lapse's
+  key, a deadline key, a claim token, a wake payload, a traceparent or the text of a `StoreError`.
+- LOG-24: The wake carries its sender's traceparent: `following` calls `on_wake` inside `unit_trace(wake.traceparent)`,
+  so the handler's lines are in the sender's trace.
+- LOG-26: A round that claims nothing writes no line, except the first failed round of a run of failed rounds (one at
+  the start of `serve_lapses` or `serve_due` included) and the first working round after them, whose `failed_run_count`
+  counts them; the run is per call. Each round runs in a trace of its own.
+
+### The head's log sentences
+
+Decided by the head.
+
+| ID | Event | Logger | Level | Fields |
+|---|---|---|---|---|
 | LOG-4 | `lease_state_read.ended`, `lease_roster_read.ended` | `tandem.leases` | info; error when it failed | `outcome`, `duration_ms`, `lease_family`; `error_type` when failed |
 | LOG-5 | `lock_acquisition.ended`, `lock_extension.ended`, `lock_release.ended`, `lock_state_read.ended` | `tandem.locks` | info; error when it failed; `lock_release.ended` at the exit of `held` is a warning when a cancellation before the release hides a failed release and no cancellation reaches the release itself (LOG-36) | `outcome`, `duration_ms`, `lock_family`; `error_type` when failed |
 | LOG-6 | `slot_take.ended`, `slot_release.ended` | `tandem.slots` | info; error when it failed | `outcome`, `duration_ms`, `slot_family`; `error_type` when failed. A None or False answer is `ok`; no line carries a pool or a token |
-| LOG-7 | `wake_publication.ended` | `tandem.wake` | info; error when it failed | `outcome`, `duration_ms`; `error_type` when failed |
 | LOG-8 | `lease_keeping.ended`, a background run of renewals of `kept` that fails: its first failed renewal, then the first renewal that succeeds after the run | `tandem.leases` | warning for the first failure, info for the recovery | `outcome`, `duration_ms`, `lease_family`, `holder_id`; `reason` (`outage` or `refused`) when failed; `failed_run_count` at the recovery, which counts the run; the run is per `kept` block |
 | LOG-9 | `lease_end.failed`, the end at the exit of `kept` failed after a cancellation | `tandem.leases` | error | `error_type`, `lease_family`, `holder_id` |
 | LOG-10 | `lapse_handling.ended`, one `handle` of `serve_lapses` | `tandem.leases` | info; warning when its claim was not kept; error when it failed | `outcome`, `duration_ms`, `lease_family`, `holder_id`; `error_type` when failed; `claim_kept` (false) when the claim was lost or may have run out before `handle` ended, so another worker may handle it too |
-| LOG-11 | `lapse_round.ended`, one round of `serve_lapses` that claimed a lapse, or the first failure or the recovery of a run of failed rounds | `tandem.leases` | info; warning for the first failure of a run of failed rounds | `outcome`, `duration_ms`, `lease_family`, `lapse_count`, `failed_count`; `failed_run_count` on a recovery; `reason` (`outage` or `refused`) on a first failure |
 | LOG-14 | `wake_subscription.lost`, once per outage; its further attempts | `tandem.wake` | warning; debug | `reason` (`outage`), `error_type`, `failed_attempt_count` |
 | LOG-15 | `wake_subscription.confirmed`, each `on_resync` call | `tandem.wake` | info | `failed_attempt_count` |
 | LOG-16 | `wake_follow.failed`, the following ended after its entry because a handler raised or Redis refused | `tandem.wake` | error | `error_type` |
@@ -572,8 +592,6 @@ Ruled by the operator.
 | LOG-34 | `lock.lost`, the first extension of `held` after its entry that returned False, or the run-out of its extensions (LOCK-15) | `tandem.locks` | warning | `lock_family` |
 | LOG-35 | `lock_release.failed`, the release at the exit of `held` failed after a cancellation | `tandem.locks` | error | `error_type`, `lock_family` |
 
-- LOG-18: `outcome` is `ok`, `failed` or `cancelled`; a failed call raises `StoreError` after its line, and a
-  `False` or `None` answer is `ok`.
 - LOG-19: A `kept` writes `lease_renewal.ended` for its first renewal only: its
   background renewals write `lease_keeping.ended` only for the first failure of a run and its recovery, and its
   end at the exit writes `lease_end.ended` like a direct `end`; when a cancellation hides a failed end,
@@ -587,16 +605,8 @@ Ruled by the operator.
 - LOG-38: A run of failed extensions of `held` that ends in a run-out writes no recovery line (LOG-33).
 - LOG-20: A refusal that reaches the host as `StoreError` out of the entry of `following` writes no line:
   the host's layer logs it.
-- LOG-21: A holder is an id (see duty 12), so `holder_id` is the holder string.
-- LOG-22: No line carries a generation, a lock's name, a lapse's
-  key, a deadline key, a claim token, a wake payload, a traceparent or the text of a `StoreError`.
 - LOG-23: A lapse or a due key is delivered at least once, so a replay writes a second `lapse_handling.ended` or `deadline_handling.ended`; a claim lost before its turn writes none.
 - LOG-37: `lapse_count` and `deadline_count` count the keys claimed in the round, one lost before its turn included; `failed_count` counts the handlers that raised.
-- LOG-24: The wake carries its sender's traceparent: `following` calls `on_wake` inside `unit_trace(wake.traceparent)`,
-  so the handler's lines are in the sender's trace.
-- LOG-26: A round that claims nothing writes no line, except the first failed round of a run of failed rounds (one at
-  the start of `serve_lapses` or `serve_due` included) and the first working round after them, whose `failed_run_count`
-  counts them; the run is per call. Each round runs in a trace of its own.
 - LOG-27: Each `handle` runs inside its `lapse_handling.ended` or `deadline_handling.ended` step, so under logline
   v1.9.0 or later a step the handler opens names that step's span as its parent, and `lapse_handler.failed` or
   `deadline_handler.failed` shares the handling's `trace_id`.
