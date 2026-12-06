@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 
 import pytest
@@ -90,6 +90,14 @@ async def test_a_lapsed_and_renewed_holder_reads_the_new_generation_and_the_old_
     assert await liveness_of(leases, "pod-a") is Liveness.ALIVE
 
 
+def _readable_at(tick: int, generations: Sequence[str]) -> set[tuple[Liveness, str | None]]:
+    if tick == 0:
+        return {(Liveness.GONE, None)}
+    cycle, step = divmod(tick - 1, 4)
+    gone, alive = (Liveness.GONE, None), (Liveness.ALIVE, generations[cycle])
+    return [{gone, alive}, {alive}, {alive, gone}, {gone}][step]
+
+
 async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generation_live_then(
     redis_url: str,
     make_client: Callable[..., Redis],
@@ -138,17 +146,12 @@ async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generati
             if before == after and after % 4 in (0, 2):
                 read_within_tick.set()
 
-    def readable_at(tick: int) -> set[tuple[Liveness, str | None]]:
-        if tick == 0:
-            return {(Liveness.GONE, None)}
-        cycle, step = divmod(tick - 1, 4)
-        gone, alive = (Liveness.GONE, None), (Liveness.ALIVE, generations[cycle])
-        return [{gone, alive}, {alive}, {alive, gone}, {gone}][step]
-
     await asyncio.gather(write(), *(read(reader) for reader in readers))
 
     for before, after, state in reads:
-        readable = set().union(*(readable_at(tick) for tick in range(before, after + 1)))
+        readable = set().union(
+            *(_readable_at(tick, generations) for tick in range(before, after + 1))
+        )
         assert (state.liveness, state.generation) in readable
         assert (state.remaining is not None) is (state.liveness is Liveness.ALIVE)
 

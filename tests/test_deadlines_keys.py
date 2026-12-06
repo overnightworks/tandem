@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from tandem import Deadlines, WakeChannel
 from tests.support.backends import Backend
 from tests.support.deadlines import claim_when_due, key_names
+from tests.support.keys import keys_of
 from tests.support.strings import ANY_STRINGS
 
 
@@ -79,7 +80,7 @@ async def test_kinds_named_like_the_fixed_tokens_share_a_prefix_with_a_wake_chan
     assert {kind: [due.key for due in dues] for kind, dues in claimed.items()} == {
         kind: [f"{kind}-room"] for kind in kinds
     }
-    found = {key async for key in observer.scan_iter(match=f"{key_prefix}:*")}
+    found = await keys_of(observer, key_prefix)
     assert found == {name for deadlines in by_kind.values() for name in key_names(deadlines)}
     assert len(found) == 3 * len(kinds)
 
