@@ -43,7 +43,9 @@ async def test_resubscribed_comes_first_and_every_wake_after_it(backend: Backend
     assert all(isinstance(wake, Wake) for wake in wakes)
 
 
-@pytest.mark.parametrize("decode_responses", [False, True])
+@pytest.mark.parametrize(
+    "decode_responses", [False, True], ids=["bytes-replies", "decoded-replies"]
+)
 async def test_a_wake_published_through_one_client_arrives_through_another(
     backend: Backend, key_prefix: str, decode_responses: bool
 ):
@@ -76,7 +78,9 @@ async def test_a_wake_arrives_with_its_address_byte_for_byte_and_no_trace_when_t
 
 
 @pytest.mark.parametrize("address", _ADDRESSES)
-@pytest.mark.parametrize("decode_responses", [False, True])
+@pytest.mark.parametrize(
+    "decode_responses", [False, True], ids=["bytes-replies", "decoded-replies"]
+)
 async def test_a_wake_arrives_with_its_address_and_the_trace_of_its_sender(
     address: str,
     decode_responses: bool,
@@ -106,7 +110,9 @@ async def test_a_wake_arrives_with_its_address_and_the_trace_of_its_sender(
     "payload",
     [b"orders/7", b"", b":orders", b"x:orders", b"-1:a", b"5:abc", b"1234567890:a", b"1:\xc3\xa9"],
 )
-@pytest.mark.parametrize("decode_responses", [False, True])
+@pytest.mark.parametrize(
+    "decode_responses", [False, True], ids=["bytes-replies", "decoded-replies"]
+)
 async def test_a_payload_that_is_no_frame_is_skipped_and_the_next_wake_still_arrives(
     payload: bytes,
     decode_responses: bool,
@@ -224,7 +230,9 @@ async def test_a_client_that_checks_its_connection_health_still_yields_only_wake
     assert handled == [Wake("a"), Wake("b")]
 
 
-@pytest.mark.parametrize("decode_responses", [False, True])
+@pytest.mark.parametrize(
+    "decode_responses", [False, True], ids=["bytes-replies", "decoded-replies"]
+)
 async def test_a_payload_that_is_no_utf8_is_skipped_and_the_next_wake_still_arrives(
     decode_responses: bool,
     redis_url: str,

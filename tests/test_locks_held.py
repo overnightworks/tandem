@@ -108,7 +108,9 @@ async def test_every_that_is_not_a_positive_timedelta_below_lasts_raises_at_the_
         pod.held(LOCK_NAME, "any generation", every=every)
 
 
-@pytest.mark.parametrize("cancel_on_loss", [True, False])
+@pytest.mark.parametrize(
+    "cancel_on_loss", [True, False], ids=["cancelling-on-loss", "not-cancelling-on-loss"]
+)
 async def test_an_entry_with_a_generation_that_is_not_live_raises_lock_lost_and_releases_nothing(
     cancel_on_loss: bool, pod: Locks
 ):
@@ -222,7 +224,9 @@ async def test_a_loss_in_cancel_mode_ends_the_block_as_the_block_ends(
     assert task.cancelling() == 0
 
 
-@pytest.mark.parametrize("cancel_on_loss", [True, False])
+@pytest.mark.parametrize(
+    "cancel_on_loss", [True, False], ids=["cancelling-on-loss", "not-cancelling-on-loss"]
+)
 async def test_the_hosts_own_cancellation_propagates_and_the_exit_releases_the_lock(
     cancel_on_loss: bool, pod: Locks
 ):
@@ -444,7 +448,9 @@ async def test_a_run_out_without_cancel_on_loss_does_not_cancel_the_block_and_re
     _assert_lost_once_and_nothing_released(log_lines, generation)
 
 
-@pytest.mark.parametrize("cancel_on_loss", [True, False])
+@pytest.mark.parametrize(
+    "cancel_on_loss", [True, False], ids=["cancelling-on-loss", "not-cancelling-on-loss"]
+)
 @pytest.mark.parametrize("raises", [False, True], ids=["returns", "raises-its-own-exception"])
 async def test_a_false_from_an_extension_in_flight_at_the_exit_changes_neither_ending_nor_release(
     cancel_on_loss: bool,
@@ -570,7 +576,9 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
     assert line["duration_ms"] < waited.total_seconds() * 1000
 
 
-@pytest.mark.parametrize("release_fails", [False, True])
+@pytest.mark.parametrize(
+    "release_fails", [False, True], ids=["the-release-succeeds", "the-release-fails"]
+)
 async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release_ends(
     release_fails: bool,
     proxied_refusal: StoreFailure,
@@ -607,7 +615,9 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
         assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
-@pytest.mark.parametrize("release_fails", [False, True])
+@pytest.mark.parametrize(
+    "release_fails", [False, True], ids=["the-release-succeeds", "the-release-fails"]
+)
 async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_release(
     release_fails: bool,
     url_denying: Callable[[str], Awaitable[str]],
