@@ -4,7 +4,3 @@
 "test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generation_live_then" = 61
 
 [clones]
-
-[test_twins]
-"tests/test_deadlines_serve.py" = { helpers = 1 }
-"tests/test_leases_serve.py" = { helpers = 1 }

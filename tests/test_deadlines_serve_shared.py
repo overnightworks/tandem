@@ -74,6 +74,26 @@ async def test_a_handler_that_runs_past_claim_for_keeps_its_item_from_others_and
     assert other.items == []
 
 
+async def test_a_handler_that_raises_leaves_the_loop_running_and_its_item_returns_after_claim_for(
+    entry: ServingEntry, redis_url: str, make_client: Callable[..., Redis]
+):
+    """Spec: DEADLINE-23, LEASE-18."""
+    await entry.make_due(make_client(redis_url))
+    handler = entry.handler()
+
+    async def fails_once(item: object) -> None:
+        await handler(item)
+        if len(handler.items) == 1:
+            raise RuntimeError("the handler fails")
+
+    async with entry.serving(entry.plain(make_client(redis_url)), fails_once) as task:
+        first, second = await handler.received(2)
+        assert not task.done()
+
+    assert entry.name_of(first) == entry.name_of(second)
+    assert entry.due_of(first).claim != entry.due_of(second).claim
+
+
 async def test_a_short_outage_is_ridden_out_with_real_waits_and_the_item_is_handled_after_it(
     entry: ServingEntry,
     proxy: TcpProxy,

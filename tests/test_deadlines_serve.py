@@ -53,30 +53,6 @@ async def test_a_handler_that_recurs_and_raises_is_not_retried_before_its_next_d
     assert state[0] == "waiting"
 
 
-async def test_a_handler_that_raises_without_ending_its_claim_gets_its_key_back_after_claim_for(
-    redis_url: str, make_client: Callable[..., Redis], new_deadlines: Callable[..., Deadlines]
-):
-    """Spec: DEADLINE-23."""
-    deadlines = new_deadlines(make_client(redis_url), claim_for=CLAIM_FOR)
-    await deadlines.set("room-1", timedelta(0))
-    attempts: list[Due] = []
-
-    async def fails_once(due: Due) -> None:
-        attempts.append(due)
-        if len(attempts) == 1:
-            raise RuntimeError("the handler fails")
-
-    async def twice() -> bool:
-        return len(attempts) >= 2
-
-    async with serving(deadlines, fails_once):
-        await until(twice)
-
-    first, second = attempts[:2]
-    assert first.key == second.key
-    assert first.claim != second.claim
-
-
 async def test_a_handler_that_recurs_and_returns_leaves_its_key_due_at_the_new_time(
     redis_url: str,
     make_client: Callable[..., Redis],

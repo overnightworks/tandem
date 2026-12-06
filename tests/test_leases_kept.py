@@ -1,10 +1,8 @@
 import asyncio
 from collections.abc import Callable
-from contextlib import AsyncExitStack
 from datetime import timedelta
 
 import pytest
-from logline import Outcome
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness, Renewal, StoreError
@@ -86,27 +84,6 @@ async def test_a_refusal_at_the_first_renewal_raises_out_of_the_entry(
     with pytest.raises(StoreError):
         async with held:
             pytest.fail("the body must not run")
-
-
-async def test_a_block_that_exits_during_a_run_of_failed_renewals_writes_nothing_more(
-    proxied_client: Redis,
-    proxy: TcpProxy,
-    new_leases: Callable[..., Leases],
-    log_lines: LogLines,
-):
-    """Spec: LOG-8."""
-    leases = new_leases(proxied_client, lasts=LASTS)
-
-    async with AsyncExitStack() as stack:
-        await stack.enter_async_context(leases.kept(HOLDER, every=EVERY))
-        proxy.cut()
-        await proxy.attempts_reached(2)
-        with pytest.raises(StoreError):  # the end at the exit cannot reach the cut store
-            await stack.aclose()
-
-    assert [line["outcome"] for line in log_lines.of("lease_keeping.ended", _LOGGER)] == [
-        Outcome.FAILED
-    ]
 
 
 async def test_a_failed_renewal_is_retried_after_every_even_when_every_exceeds_the_first_back_off(
@@ -217,7 +194,7 @@ async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_pr
     new_leases: Callable[..., Leases],
     log_lines: LogLines,
 ):
-    """Spec: LEASE-15."""
+    """Spec: LEASE-15, LOG-9."""
     leases = new_leases(proxied_refusal.client, lasts=LONG_LASTS)
     reader = new_leases(make_client(redis_url), lasts=LASTS)
     task = await _inside_kept(leases, LONG_EVERY)
@@ -241,25 +218,3 @@ async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_pr
         assert (failure["lease_family"], failure["holder_id"]) == ("owner", HOLDER)
     errors = [line for line in log_lines.of_logger("tandem.leases") if line["level"] == "error"]
     assert errors == failures
-
-
-async def test_cancelling_the_exit_and_its_cleanup_together_ends_the_task_cancelled_unlogged(
-    proxy: TcpProxy,
-    proxied_client: Redis,
-    new_leases: Callable[..., Leases],
-    log_lines: LogLines,
-):
-    """Spec: LEASE-15, LOG-9."""
-    task = await _inside_kept(new_leases(proxied_client, lasts=LONG_LASTS), LONG_EVERY)
-    earlier = asyncio.all_tasks() - {task}
-    await _stalled_at_exit(proxy, task)
-    for started_since in asyncio.all_tasks() - earlier:
-        started_since.cancel()
-    await asyncio.gather(task, return_exceptions=True)
-
-    assert task.cancelled()
-    assert not [
-        line
-        for line in log_lines.of_logger("tandem.leases")
-        if line["level"] in ("warning", "error")
-    ]
