@@ -87,7 +87,7 @@ flowchart TD
     wake --> spans
 ```
 
-*Module layers and enforced import boundaries: all imports run strictly downward; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` (derived from `.importlinter` and `src/tandem/*.py`).*
+*Module layers and enforced import boundaries: all imports run strictly downward, so the layers keep `testing` from its siblings and every lower module, while a forbidden contract keeps it from the package root, `locks` and `leases`; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` (derived from `.importlinter` and `src/tandem/*.py`).*
 
 Module owners in `tandem`:
 

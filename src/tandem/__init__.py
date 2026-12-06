@@ -1,7 +1,6 @@
 """The fleet's shared Redis coordination: wake, deadlines, leases, locks and counted holds (slots)
 on Redis time."""
 
-from tandem import testing
 from tandem.client import Client
 from tandem.deadlines import Deadlines, Due
 from tandem.errors import StoreError
@@ -43,6 +42,5 @@ __all__ = [
     "__version__",
     "checked_segment",
     "milliseconds",
-    "testing",
     "wake_channel",
 ]

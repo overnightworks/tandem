@@ -40,6 +40,17 @@ layers =
     script
     spans | errors | keys | lua | client
 
+[importlinter:contract:tandem-testing-kit-has-no-upper-importer]
+name = the package root, locks and leases do not import the testing kit
+type = forbidden
+source_modules =
+    tandem
+    tandem.locks
+    tandem.leases
+forbidden_modules =
+    tandem.testing
+as_packages = False
+
 [importlinter:contract:tandem-locks-import-no-lease-or-deadline]
 name = locks import neither leases nor deadlines
 type = forbidden
