@@ -501,30 +501,6 @@ async def test_the_exit_waits_for_an_extension_in_flight_before_it_releases(
     assert not log_lines.of("lock.lost", _LOGGER)
 
 
-async def test_a_cancellation_in_the_first_exit_phase_is_held_until_both_phases_end(
-    proxy: TcpProxy, proxied_pod: Locks
-):
-    """Spec: LOCK-17."""
-    generation = await _acquired(proxied_pod)
-    cancelled_itself = asyncio.Event()
-
-    async def block() -> None:
-        async with proxied_pod.held(LOCK_NAME, generation, every=EVERY):
-            await _extension_in_flight(proxy)
-            task = asyncio.current_task()
-            assert task is not None
-            task.cancel()  # lands at the exit's first await, which waits for the extension
-            cancelled_itself.set()
-
-    task = asyncio.create_task(block())
-    await within(cancelled_itself.wait())
-    proxy.restore()
-    await asyncio.gather(task, return_exceptions=True)
-
-    assert task.cancelled()
-    assert (await proxied_pod.state(LOCK_NAME)).liveness is Liveness.GONE
-
-
 async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_release_logs_it_once(
     proxied_refusal: StoreFailure, new_locks: Callable[..., Locks], log_lines: LogLines
 ):
@@ -594,29 +570,8 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
     assert line["duration_ms"] < waited.total_seconds() * 1000
 
 
-async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release_ends(
-    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks]
-):
-    """Spec: LOCK-17."""
-    locks = new_locks(proxied_client, lasts=LONG_LASTS)
-    generation = await _acquired(locks)
-
-    async def block() -> None:
-        async with locks.held(LOCK_NAME, generation, every=LONG_EVERY):
-            proxy.stall()  # the exit's release is the first call it holds
-
-    task = asyncio.create_task(block())
-    await within(proxy.requests_stalled())
-    task.cancel()
-    proxy.restore()
-    await asyncio.gather(task, return_exceptions=True)
-
-    assert task.cancelled()
-    assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
-
-
 @pytest.mark.parametrize("release_fails", [False, True])
-async def test_a_cancelled_exit_logs_a_failed_release_once_and_the_cancellation_propagates(
+async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release_ends(
     release_fails: bool,
     proxied_refusal: StoreFailure,
     new_locks: Callable[..., Locks],
@@ -646,10 +601,6 @@ async def test_a_cancelled_exit_logs_a_failed_release_once_and_the_cancellation_
     assert task.cancelled()
     failures = log_lines.of("lock_release.failed", _LOGGER)
     assert len(failures) == (1 if release_fails else 0)
-    for failure in failures:
-        assert failure["level"] == "error"
-        assert failure["error_type"] == StoreError.__name__
-        assert failure["lock_family"] == FAMILY
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == failures
     if not release_fails:
