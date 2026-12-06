@@ -1,0 +1,8 @@
+claim_id = "daa6c7b9e7c3484b9df7ec64a0e0a2a3"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "2e8d6e1585f4942760f06b0d96d19ab050b8b866"
+branch = "claude/issue-188-test-support-waits-on-conditions"
+scope = ["tests/support", "tests/test_proxy_teardown.py"]
+opened_commit = "02fda5f5ffd222f8c596d03a6208bfa3b3e0e021"
+whole_reason = "The test-support helpers and the one test that reads refused_at change together; it is one small consolidation."
