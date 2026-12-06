@@ -1,0 +1,8 @@
+claim_id = "79ad03ff40ad429d81488c05938179f3"
+agent = "antigravity-e7a98c23"
+role = "builder"
+base = "2af758663b1aea0a8ad827d835f7762b4f68fa02"
+branch = "antigravity-e7a98c23/issue-202-pyright-strict-and-diagrams"
+scope = ["docs/ARCHITECTURE.md", "pyproject.toml", "scripts", "src/tandem", "tests"]
+opened_commit = "ca3978faf06b18441453a067c71b6f196c5adf44"
+whole_reason = "Enabling pyright strict across src, tests, and scripts in pyproject.toml requires fixing every strict finding in the same lane alongside the architecture diagrams."
