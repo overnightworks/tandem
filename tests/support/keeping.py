@@ -12,7 +12,7 @@ from tandem import Client, Hold, Leases, Liveness, Locks
 from tandem.keys import lease_keys
 from tests.support import locks as lock_support
 from tests.support.leases import liveness_of
-from tests.support.waiting import until
+from tests.support.waiting import until, until_expiry_moved
 
 LASTS = timedelta(milliseconds=600)
 EVERY = timedelta(milliseconds=100)
@@ -54,12 +54,7 @@ class KeepingEntry(ABC):
 
     async def until_extended_twice(self) -> None:
         """Wait until two more renewals or extensions have worked."""
-        target = await self.expires_at_ms() + 2 * EVERY.total_seconds() * 1000
-
-        async def moved() -> bool:
-            return await self.expires_at_ms() >= target
-
-        await until(moved)
+        await until_expiry_moved(self.expires_at_ms, 2 * EVERY.total_seconds() * 1000)
 
 
 class KeptEntry(KeepingEntry):

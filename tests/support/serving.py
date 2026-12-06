@@ -14,9 +14,9 @@ from tandem import Client, Deadlines, Due, Lapse, Leases
 from tandem.keys import deadline_keys, lapse_keys
 from tests.support import deadlines as deadline_support
 from tests.support import leases as lease_support
-from tests.support.deadlines import Handler, state_of, wait_redis_ms
+from tests.support.deadlines import Handler, state_of
 from tests.support.leases import until_gone
-from tests.support.waiting import until
+from tests.support.waiting import until, until_expiry_moved
 
 CLAIM_FOR = timedelta(milliseconds=300)
 LONG_CLAIM_FOR = timedelta(milliseconds=1500)  # a margin that a loaded machine cannot eat
@@ -57,16 +57,12 @@ class ServingEntry[Structure, Item](ABC):
     async def until_extended_twice(self, observer: Redis) -> None:
         """Wait until the claim of the item being served, taken for `CLAIM_FOR`, runs out two
         extension intervals later than it did when this began: two extensions worked."""
-        target = await self._claim_expiry_ms(observer) + 2000 * extension_interval(CLAIM_FOR)
 
-        async def moved() -> bool:
-            return await self._claim_expiry_ms(observer) >= target
+        async def claim_expiry_ms() -> float:
+            ((_, expiry_ms),) = await observer.zrange(self.claimed_key, 0, -1, withscores=True)
+            return cast(float, expiry_ms)
 
-        await until(moved)
-
-    async def _claim_expiry_ms(self, observer: Redis) -> float:
-        ((_, expiry_ms),) = await observer.zrange(self.claimed_key, 0, -1, withscores=True)
-        return cast(float, expiry_ms)
+        await until_expiry_moved(claim_expiry_ms, 2000 * extension_interval(CLAIM_FOR))
 
     @abstractmethod
     def plain(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Structure: ...
@@ -220,4 +216,9 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
         return [item.generation]
 
     async def settle(self, client: Redis, structure: Leases, name: str = NAME) -> None:
-        await wait_redis_ms(client, 3 * CLAIM_FOR)
+        async def finished() -> bool:
+            return (
+                await client.hlen(self.claim_key) == 0 and await client.zcard(self.claimed_key) == 0
+            )
+
+        await until(finished)

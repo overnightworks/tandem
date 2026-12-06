@@ -21,6 +21,16 @@ async def until(condition: Callable[[], Awaitable[bool]], bound: float = BOUND_S
             await asyncio.sleep(_POLL_SECONDS)
 
 
+async def until_expiry_moved(read_expiry_ms: Callable[[], Awaitable[float]], by_ms: float) -> None:
+    """Wait until the expiry that `read_expiry_ms` reads is `by_ms` later than it is now."""
+    target = await read_expiry_ms() + by_ms
+
+    async def moved() -> bool:
+        return await read_expiry_ms() >= target
+
+    await until(moved)
+
+
 async def elapsed(seconds: float) -> None:
     """Wait until `seconds` have passed on the loop clock, for a stimulus that is time itself."""
     loop = asyncio.get_running_loop()

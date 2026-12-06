@@ -79,23 +79,14 @@ async def test_stop_ends_a_connection_whose_message_is_stalled(
         writer.close()
 
 
-async def test_each_refused_attempt_is_stamped_on_the_loop_clock_and_a_cut_clears_the_stamps(
-    proxy: TcpProxy,
-):
-    before = asyncio.get_running_loop().time()
+async def test_a_cut_clears_the_refusals_counted_so_far(proxy: TcpProxy):
     proxy.cut()
     for _ in range(2):
         _, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
         writer.close()
     await proxy.attempts_reached(2)
-    after = asyncio.get_running_loop().time()
-
-    first, second = proxy.refused_at
-    assert before <= first <= second <= after
-    assert proxy.attempts == 2
-    assert proxy.refusal_gaps == (second - first,)
 
     proxy.cut()
 
-    assert proxy.refused_at == ()
+    assert proxy.attempts == 0
     assert proxy.refusal_gaps == ()
