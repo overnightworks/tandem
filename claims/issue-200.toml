@@ -1,0 +1,8 @@
+claim_id = "1d51a993f6284252af892f20568695d3"
+agent = "antigravity-e7a98c23"
+role = "builder"
+base = "7f2576ffca9fc938c08a1b125f485332db3b1756"
+branch = "antigravity-e7a98c23/issue-200-gold-standard-cleanup"
+scope = [".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml", "pyproject.toml", "quality/baseline.toml", "scripts/run_static_checks.sh", "src/tandem/leases.py", "src/tandem/spans.py", "tests/test_deadlines_keys.py", "tests/test_leases_state.py"]
+opened_commit = "ec22779c03cb04f37f9df608713086312b6b9817"
+whole_reason = "One cohesive Gold-Standard cleanup slice clearing tandem's sole baseline entry, sole open quality finding, v0.34.0 pin, and three minor hygiene nits."
