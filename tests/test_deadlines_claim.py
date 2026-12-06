@@ -15,7 +15,9 @@ DUE_IN = timedelta(milliseconds=300)
 SHORT_CLAIM = timedelta(milliseconds=300)
 
 
-@pytest.mark.parametrize("decode_responses", [False, True])
+@pytest.mark.parametrize(
+    "decode_responses", [False, True], ids=["bytes-replies", "decoded-replies"]
+)
 async def test_a_deadline_is_claimed_once_with_a_fresh_token_and_not_before_it_is_due(
     backend: Backend, new_deadlines: Callable[..., Deadlines], decode_responses: bool
 ):

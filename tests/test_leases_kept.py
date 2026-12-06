@@ -156,7 +156,7 @@ async def test_cancelling_the_body_during_a_renewal_leaves_the_holder_gone_for_g
     assert await liveness_of(leases, HOLDER) is Liveness.GONE
 
 
-@pytest.mark.parametrize("end_fails", [False, True])
+@pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
 async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     end_fails: bool,
     refused_store: StoreFailure,
@@ -185,7 +185,7 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     assert not log_lines.of("lease_end.failed", "tandem.leases")
 
 
-@pytest.mark.parametrize("end_fails", [False, True])
+@pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
 async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_propagates(
     end_fails: bool,
     proxied_refusal: StoreFailure,
