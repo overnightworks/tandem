@@ -1,0 +1,8 @@
+claim_id = "a389f66018b241b1a27a4c6e8cec2610"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "e26c775f389ca086506cd487554af9f2bef88f3b"
+branch = "claude/issue-191-boolean-cases-named-by-behaviour"
+scope = ["tests"]
+opened_commit = "a9ce9b1c280775f4f12ed73694864593a311f277"
+whole_reason = "One mechanical renaming of boolean case ids across the test modules; splitting by module adds review without meaning."
