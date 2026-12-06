@@ -1,8 +1,9 @@
 """Keeping: what every structure that keeps something alive in the background shares.
 
-`Leases.kept`, `Locks.held` and the deadline serving loop repeat an attempt until they are stopped
-(`repeat_until_stopped`, `FailedRuns`), leave through a shielded exit that outlives a cancelled
-caller (`finished_despite_cancellation`), and say whether the thing kept is alive (`Liveness`).
+`Leases.kept` and `Locks.held` repeat an attempt until they are stopped (`repeat_until_stopped`)
+and write its failures through `FailedRuns`; the deadline serving loop uses only `FailedRuns`.
+They leave through a shielded exit that outlives a cancelled caller
+(`finished_despite_cancellation`) and say whether the thing kept is alive (`Liveness`).
 Every line stays on its caller's logger: this module writes none.
 """
 
@@ -51,8 +52,9 @@ class FailedRuns:
     """The failed runs just before now of one repeating background run, and the lines it owes.
 
     logline's background-run row: a failing repeating run writes its first failure and its
-    recovery, with `failed_run_count`, and nothing in between. Every background loop of tandem
-    decides it here.
+    recovery, with `failed_run_count`, and nothing in between. `kept`, `held` (through
+    `repeat_until_stopped`) and the deadline serving loop decide it here; wake's following loop
+    keeps its own.
     """
 
     def __init__(self) -> None:
