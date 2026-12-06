@@ -81,7 +81,7 @@ async def test_a_stale_extend_after_a_superseding_set_leaves_the_new_due_untouch
     assert await state_of(client, deadlines, "room-1") == waiting
 
 
-@pytest.mark.parametrize("claimed_first", [False, True])
+@pytest.mark.parametrize("claimed_first", [False, True], ids=["a-pending-key", "a-claimed-key"])
 async def test_cancel_removes_a_pending_or_a_claimed_key_and_voids_its_claim(
     backend: Backend, new_deadlines: Callable[..., Deadlines], claimed_first: bool
 ):

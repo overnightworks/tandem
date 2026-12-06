@@ -16,7 +16,9 @@ from tests.support.locks import wipe as wipe_locks
 
 
 @pytest.mark.parametrize("lasts", [timedelta(seconds=30), timedelta(days=36500), timedelta.max])
-@pytest.mark.parametrize("settled", [False, True])
+@pytest.mark.parametrize(
+    "settled", [False, True], ids=["before-the-epoch-settles", "after-the-epoch-settles"]
+)
 @pytest.mark.parametrize("family", ["leases", "locks"])
 async def test_an_absent_holder_reads_gone_at_once_only_after_settle_epoch(
     redis_url: str,
