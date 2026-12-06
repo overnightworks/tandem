@@ -298,7 +298,8 @@ def _store_error_in(failure: BaseException) -> StoreError | None:
         visited.add(id(error))
         unvisited.extend(link for link in (error.__cause__, error.__context__) if link is not None)
         if isinstance(error, BaseExceptionGroup):
-            unvisited.extend(error.exceptions)
+            group = cast(BaseExceptionGroup[BaseException], error)
+            unvisited.extend(group.exceptions)
     return None
 
 

@@ -12,6 +12,7 @@ from tandem import Wake, WakeChannel
 from tests.support.numbered_publisher import NumberedPublisher
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader, Resynced
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import BOUND_SECONDS, until, within
 
 REPLACEMENT_MESSAGES = 20
@@ -28,9 +29,10 @@ class Disruption:
 
 async def _kill_and_hold(proxy: TcpProxy, observer: Redis, key_prefix: str) -> None:
     proxy.hold()
-    for connection in await observer.client_list(_type="pubsub"):
+    typed_observer = typed_redis(observer)
+    for connection in await typed_observer.client_list(_type="pubsub"):
         if connection["name"].startswith(key_prefix):
-            await observer.client_kill_filter(_id=connection["id"])
+            await typed_observer.client_kill_filter(_id=connection["id"])
 
 
 async def _cut(proxy: TcpProxy, observer: Redis, key_prefix: str) -> None:
@@ -70,7 +72,7 @@ async def test_every_message_of_the_replacement_subscription_follows_its_resubsc
     reader_client = make_client(proxy.url, retry=disruption.retry)
     async with Reader(WakeChannel(reader_client, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
-        (channel,) = await observer.pubsub_channels(f"{key_prefix}*")
+        (channel,) = await typed_redis(observer).pubsub_channels(f"{key_prefix}*")
         publisher = NumberedPublisher(make_client(redis_url), str(channel))
         publisher.start()
         try:

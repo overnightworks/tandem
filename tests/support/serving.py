@@ -6,7 +6,7 @@ import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
-from typing import NoReturn, cast
+from typing import NoReturn
 
 from redis.asyncio import Redis
 
@@ -16,6 +16,7 @@ from tests.support import deadlines as deadline_support
 from tests.support import leases as lease_support
 from tests.support.deadlines import Handler, state_of
 from tests.support.leases import until_gone
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import until, until_expiry_moved
 
 CLAIM_FOR = timedelta(milliseconds=300)
@@ -59,8 +60,10 @@ class ServingEntry[Structure, Item](ABC):
         extension intervals later than it did when this began: two extensions worked."""
 
         async def claim_expiry_ms() -> float:
-            ((_, expiry_ms),) = await observer.zrange(self.claimed_key, 0, -1, withscores=True)
-            return cast(float, expiry_ms)
+            ((_, expiry_ms),) = await typed_redis(observer).zrange(
+                self.claimed_key, 0, -1, withscores=True
+            )
+            return expiry_ms
 
         await until_expiry_moved(claim_expiry_ms, 2000 * extension_interval(CLAIM_FOR))
 

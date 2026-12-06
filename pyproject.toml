@@ -80,6 +80,7 @@ include = [
     "scripts",
 ]
 pythonVersion = "3.14"
+typeCheckingMode = "strict"
 
 [tool.uv.sources]
 overnightworks-logline = { git = "https://github.com/overnightworks/logline", tag = "v1.17.0", group = "dev" }

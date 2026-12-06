@@ -1,7 +1,7 @@
 """The controls of `FakeWakeChannel` that no real Redis cell has a counterpart for."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -114,7 +114,7 @@ async def test_a_channel_constructed_on_a_bus_hears_every_wake_once():
 
 
 @asynccontextmanager
-async def heard_by_a_following_pod(bus: FakeWakeBus, addresses: list[str]) -> AsyncIterator[None]:
+async def heard_by_a_following_pod(bus: FakeWakeBus, addresses: list[str]) -> AsyncGenerator[None]:
     async with bus.pod().following(
         on_resync=lambda: None,
         on_wake=lambda wake: addresses.append(wake.address),

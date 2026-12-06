@@ -3,7 +3,7 @@ runs over both."""
 
 import contextlib
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import timedelta
 
 from redis.asyncio import Redis
@@ -77,7 +77,7 @@ class KeptEntry(KeepingEntry):
         return self._new_leases(client, family=LEASE_FAMILY, lasts=LASTS)
 
     @contextlib.asynccontextmanager
-    async def keeping(self, client: Client) -> AsyncIterator[None]:
+    async def keeping(self, client: Client) -> AsyncGenerator[None]:
         if client not in self._leases:
             self._leases[client] = self._leases_of(client)
         leases = self._leases[client]
@@ -115,7 +115,7 @@ class HeldEntry(KeepingEntry):
         self._generation = ""
 
     @contextlib.asynccontextmanager
-    async def keeping(self, client: Client) -> AsyncIterator[None]:
+    async def keeping(self, client: Client) -> AsyncGenerator[None]:
         if client not in self._locks:
             self._locks[client] = self._new_locks(client, lasts=RIDE_OUT_LASTS)
         locks = self._locks[client]

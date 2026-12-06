@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from typing import cast
 
 import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
@@ -21,6 +22,7 @@ from tandem import (
 from tests.support.deadlines import KEYS_OF_THE_SCRIPT, key_names, redis_ms, state_of
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
+from tests.support.redis_client import typed_redis
 
 _DEADLINE_AND_WAKE = (
     KEYS_OF_THE_SCRIPT
@@ -137,7 +139,7 @@ async def test_a_script_whose_reply_never_comes_raises_store_error(
 ):
     """Spec: SCRIPT-2."""
     client = make_client(proxy.url, retry=Retry(NoBackoff(), 0), socket_timeout=0.3)
-    await client.ping()
+    await typed_redis(client).ping()
     script = Script(client, "return 7")
     proxy.drop_replies()
 
@@ -181,7 +183,7 @@ async def test_now_ms_is_one_instant_in_a_run_on_a_server_whose_time_ticks_withi
         reply = await Script(client, _NOW_MS_ACROSS_A_TICK).run([], [200_000])
 
     assert isinstance(reply, list)
-    ticked, first_ms, second_ms = reply
+    ticked, first_ms, second_ms = cast(list[object], reply)
     assert ticked == 1, "the clock never moved, so the test proves nothing"
     assert second_ms == first_ms
 

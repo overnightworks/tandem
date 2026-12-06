@@ -20,6 +20,7 @@ from tests.support.backends import Backend
 from tests.support.deadlines import TwoPods
 from tests.support.locks import FAMILY
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import redis_from_url, typed_redis
 from tests.support.serving import DueEntry, LapseEntry
 from tests.support.slots import FAMILY as SLOT_FAMILY
 from tests.support.store_failures import StoreFailure
@@ -174,7 +175,7 @@ async def make_client(key_prefix: str) -> AsyncIterator[Callable[..., Redis]]:
             options["retry"] = retry
             # redis-py 5.x retries only these; 8.x's Retry retries them anyway.
             options["retry_on_error"] = [ConnectionError, TimeoutError]
-        client = Redis.from_url(url, client_name=f"{key_prefix}-{len(made)}", **options)
+        client = redis_from_url(url, client_name=f"{key_prefix}-{len(made)}", **options)
         made.append(client)
         return client
 
@@ -192,7 +193,7 @@ def proxied_client(proxy: TcpProxy, make_client: Callable[..., Redis]) -> Redis:
 @pytest.fixture
 async def observer(redis_url: str) -> AsyncIterator[Redis]:
     """A client for reading server state; its connection carries no test name."""
-    client = Redis.from_url(redis_url, decode_responses=True)
+    client = redis_from_url(redis_url, decode_responses=True)
     yield client
     await client.aclose()
 
@@ -339,7 +340,7 @@ async def url_denying(
     the server or `via` another address that reaches it."""
 
     async def build(command: str, *, via: str = redis_url) -> str:
-        await observer.acl_setuser(
+        await typed_redis(observer).acl_setuser(
             key_prefix,
             enabled=True,
             nopass=True,
@@ -350,7 +351,7 @@ async def url_denying(
         return via.replace("redis://", f"redis://{key_prefix}@")
 
     yield build
-    await observer.acl_deluser(key_prefix)
+    await typed_redis(observer).acl_deluser(key_prefix)
 
 
 @pytest.fixture
@@ -358,7 +359,7 @@ async def url_with_wrong_password(
     redis_url: str, observer: Redis, key_prefix: str
 ) -> AsyncIterator[str]:
     """The URL of a user of the shared server that presents a password Redis rejects."""
-    await observer.acl_setuser(
+    await typed_redis(observer).acl_setuser(
         key_prefix,
         enabled=True,
         passwords=["+the-right-one"],
@@ -367,4 +368,4 @@ async def url_with_wrong_password(
         channels=["*"],
     )
     yield redis_url.replace("redis://", f"redis://{key_prefix}:the-wrong-one@")
-    await observer.acl_deluser(key_prefix)
+    await typed_redis(observer).acl_deluser(key_prefix)

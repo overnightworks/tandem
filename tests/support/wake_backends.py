@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from tandem import WakeChannel
 from tandem.testing import FakeWakeBus, FakeWakeChannel
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import typed_redis
 
 type Channel = WakeChannel | FakeWakeChannel
 
@@ -108,14 +109,14 @@ class RedisBackend:
 
     async def resync(self, channel: Channel) -> None:
         assert isinstance(channel, WakeChannel)
-        observer = self._fixtures.observer
-        name = await self._clients[channel].client_getname()
+        observer = typed_redis(self._fixtures.observer)
+        name = await typed_redis(self._clients[channel]).client_getname()
         for connection in await observer.client_list(_type="pubsub"):
             if connection["name"] == name:
                 await observer.client_kill_filter(_id=connection["id"])
 
     async def refuse(self, channel: Channel) -> None:
-        await self._fixtures.observer.acl_setuser(
+        await typed_redis(self._fixtures.observer).acl_setuser(
             self._fixtures.key_prefix, enabled=True, reset_channels=True
         )
 

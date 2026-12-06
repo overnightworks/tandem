@@ -16,6 +16,7 @@ from tests.support.host import ScenarioHost
 from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import elapsed, within
 
 _REDIS_PY_VERSION = tuple(int(part) for part in redis.__version__.split(".")[:3])
@@ -28,7 +29,7 @@ _RANGE_EXCLUDES_THE_HANGING_RELEASES = (
 
 async def _reader_connection_ids(observer: Redis, key_prefix: str) -> list[int]:
     """The ids of the subscription connections that belong to this test."""
-    connections = await observer.client_list(_type="pubsub")
+    connections = await typed_redis(observer).client_list(_type="pubsub")
     return [
         int(connection["id"])
         for connection in connections
@@ -45,7 +46,7 @@ async def test_a_killed_subscription_is_resubscribed_once_and_wakes_continue(
     async with Reader(channel) as reader:
         await reader.next_resynced()
         (connection_id,) = await _reader_connection_ids(observer, key_prefix)
-        await observer.client_kill_filter(_id=str(connection_id))
+        await typed_redis(observer).client_kill_filter(_id=str(connection_id))
 
         await reader.next_resynced()
         await publisher.publish("next")
@@ -116,9 +117,9 @@ async def test_a_drop_inside_the_retry_budget_yields_one_resubscribed(
         await reader.next_resynced()
         # A pooled connection makes the plain command fail inside the Retry; redis-py 5.x does not
         # retry a handshake that fails on a fresh connection.
-        await client.ping()
+        await typed_redis(client).ping()
         proxy.cut()
-        plain_command = asyncio.ensure_future(client.ping())
+        plain_command = asyncio.ensure_future(typed_redis(client).ping())
         await proxy.attempts_reached(3)
         proxy.restore()
 
@@ -179,7 +180,7 @@ async def test_a_redis_restart_is_resubscribed_once_and_wakes_continue(
     async with Reader(channel) as reader:
         await reader.next_resynced()
         with contextlib.suppress(RedisConnectionError):
-            await client.execute_command("SHUTDOWN", "NOSAVE")
+            await typed_redis(client).execute_command("SHUTDOWN", "NOSAVE")
 
         await reader.next_resynced()
         await channel.publish("later")

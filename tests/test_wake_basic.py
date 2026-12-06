@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 import pytest
 from logline import current_traceparent, unit_trace
@@ -11,6 +11,7 @@ from tandem import StoreError, Wake, WakeChannel, checked_segment
 from tandem.keys import wake_channel
 from tests.support.backends import Backend
 from tests.support.reader import Reader, Resynced
+from tests.support.redis_client import TypedPubSub, typed_redis
 from tests.support.waiting import BOUND, BOUND_SECONDS, block_loop_for, until
 
 
@@ -32,7 +33,7 @@ async def test_resubscribed_comes_first_and_every_wake_after_it(backend: Backend
     try:
         async with Reader(channel) as reader:
             first = await reader.next()
-            subscribers = await observer.pubsub_numsub(wake_channel(key_prefix))
+            subscribers = await typed_redis(observer).pubsub_numsub(wake_channel(key_prefix))
             wakes = [await reader.next_wake() for _ in range(3)]
     finally:
         stop.set()
@@ -126,7 +127,7 @@ async def test_a_payload_that_is_no_frame_is_skipped_and_the_next_wake_still_arr
     subscriber = make_client(redis_url, decode_responses=decode_responses)
     async with Reader(WakeChannel(subscriber, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
-        await publisher.publish(wake_channel(key_prefix), payload)
+        await typed_redis(publisher).publish(wake_channel(key_prefix), payload)
         await WakeChannel(publisher, key_prefix=key_prefix).publish("orders/7")
         wake = await reader.next_wake()
         assert reader.drain() == []
@@ -247,7 +248,7 @@ async def test_a_payload_that_is_no_utf8_is_skipped_and_the_next_wake_still_arri
     subscriber = make_client(redis_url, decode_responses=decode_responses)
     async with Reader(WakeChannel(subscriber, key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
-        await publisher.publish(wake_channel(key_prefix), malformed)
+        await typed_redis(publisher).publish(wake_channel(key_prefix), malformed)
         if decode_responses:
             # redis-py fails inside get_message on a decode error: tandem subscribes again.
             await reader.next_resynced()
@@ -290,7 +291,7 @@ async def test_channels_of_distinct_prefixes_on_one_redis_never_hear_each_other(
         ]
 
 
-async def _tap_message(tap, kind: str):
+async def _tap_message(tap: TypedPubSub, kind: str) -> Mapping[str, object]:
     while (message := await tap.get_message(timeout=1)) is None or message["type"] != kind:
         pass
     return message
@@ -302,16 +303,18 @@ async def test_a_wake_on_a_channel_of_another_version_segment_reaches_no_reader(
     """Spec: WAKE-22."""
     publisher = make_client(redis_url)
     foreign_channel = f"{key_prefix}:foreign-version:wake"
-    async with publisher.pubsub() as tap:
+    async with typed_redis(publisher).pubsub() as tap:
         await tap.subscribe(wake_channel(key_prefix))
         async with asyncio.timeout(BOUND_SECONDS):
             await _tap_message(tap, "subscribe")
             await WakeChannel(publisher, key_prefix=key_prefix).publish("foreign")
             message = await _tap_message(tap, "message")
+    data = message["data"]
+    assert isinstance(data, (bytes, str))
     async with Reader(WakeChannel(make_client(redis_url), key_prefix=key_prefix)) as reader:
         await reader.next_resynced()
 
-        await publisher.publish(foreign_channel, message["data"])
+        await typed_redis(publisher).publish(foreign_channel, data)
         await WakeChannel(publisher, key_prefix=key_prefix).publish("own")
 
         assert await reader.next_wake() == Wake("own")

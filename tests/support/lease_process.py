@@ -4,16 +4,15 @@ import asyncio
 import sys
 from datetime import timedelta
 
-from redis.asyncio import Redis
-
 from tandem import Lapse, Leases
 from tests.support.child_process import report
+from tests.support.redis_client import redis_from_url
 
 FAMILY = "owner"
 
 
 async def main(command: str, url: str, key_prefix: str, argument: str, *rest: str) -> None:
-    client = Redis.from_url(url)
+    client = redis_from_url(url)
     span = timedelta(milliseconds=int(rest[0] if rest else argument))
     leases = Leases(client, key_prefix=key_prefix, family=FAMILY, lasts=span, claim_for=span)
     try:

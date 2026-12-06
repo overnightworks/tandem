@@ -15,6 +15,7 @@ from redis.asyncio import Redis
 from tandem import StoreError, Wake, WakeChannel
 from tandem.keys import wake_channel
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import typed_redis
 from tests.support.waiting import BOUND, until, within
 from tests.support.wake_backends import Channel, WakeBackend
 
@@ -316,12 +317,13 @@ async def test_a_wake_buffered_with_the_first_confirmation_is_handled_after_the_
     handlers = Handlers()
     handlers.raise_in_wake = RuntimeError("boom")
     client = make_client(proxy.url)
-    await client.ping()  # the subscription takes this connection, whose handshake is done
+    # The subscription takes this connection, whose handshake is done.
+    await typed_redis(client).ping()
     channel = WakeChannel(client, key_prefix=key_prefix)
     publisher = WakeChannel(make_client(redis_url), key_prefix=key_prefix)
 
     async def subscribed() -> bool:
-        return (await observer.pubsub_numsub(wake_channel(key_prefix)))[0][1] == 1
+        return (await typed_redis(observer).pubsub_numsub(wake_channel(key_prefix)))[0][1] == 1
 
     async def deliver_the_confirmation_with_the_wake() -> None:
         await until(subscribed)
