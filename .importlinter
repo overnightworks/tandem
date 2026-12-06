@@ -33,9 +33,10 @@ type = layers
 containers =
     tandem
 layers =
+    testing
     locks
     leases
-    deadlines | slots | testing
+    deadlines | slots
     keeping | wake
     script
     spans | errors | keys | lua | client

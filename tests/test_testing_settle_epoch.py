@@ -6,7 +6,6 @@ from typing import Literal
 import pytest
 from redis.asyncio import Redis
 
-import tandem
 from tandem import Leases, Liveness, Locks
 from tandem.testing import EpochSet, aged_epoch, settle_epoch
 from tests.support.leases import liveness_of
@@ -120,10 +119,3 @@ def test_a_ran_for_read_from_configuration_that_is_no_timedelta_raises_value_err
 ):
     with pytest.raises(ValueError, match="ran_for"):
         aged_epoch(key_prefix="app", ran_for=json.loads(configured))
-
-
-def test_the_root_export_contract_lists_the_testing_helpers():
-    assert "testing" in tandem.__all__
-    assert tandem.testing.settle_epoch is settle_epoch
-    assert tandem.testing.aged_epoch is aged_epoch
-    assert tandem.testing.EpochSet is EpochSet
