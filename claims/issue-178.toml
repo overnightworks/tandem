@@ -1,0 +1,7 @@
+claim_id = "215df1803f694e0b8fb6b1623e94ea1e"
+agent = "Claude b36be88a-33a7-4766-a12c-1bcf55cc94ac"
+role = "builder"
+base = "f13e99fd61a1b712e78ea1719d34709bc12d8e9e"
+branch = "claude/issue-178-log-sentences-carry-their-authority"
+scope = ["docs/reference.md"]
+opened_commit = "4819e884c13efbb51b3da304eae9aa2555fdf773"
