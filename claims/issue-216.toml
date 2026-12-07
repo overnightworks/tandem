@@ -3,6 +3,6 @@ agent = "Claude fd894e66-b92a-41be-b8dc-e368c5a757e2"
 role = "builder"
 base = "d6631cba9030c7de4f3574a468aaf7e25f31e183"
 branch = "claude/issue-216-tandem-pins-quality-v0-36-0-with-its-uv"
-scope = [".github/dependabot.yml", ".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml", "quality"]
+scope = [".github/dependabot.yml", ".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml", "README.md", "quality"]
 opened_commit = "5085cc932f04d2ddf0b6c79cb7539952ee14fc6c"
 whole_reason = "The pin move goes red without the uv entry fix the new release judges, so both land as one gate move."
