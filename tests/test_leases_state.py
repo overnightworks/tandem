@@ -104,6 +104,7 @@ def _readable_at(tick: int, generations: Sequence[str]) -> frozenset[tuple[Liven
     ][step]
 
 
+# Real Redis only: fakeredis answers without yielding to the loop, so the readers starve the writer.
 async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generation_live_then(
     redis_url: str,
     make_client: Callable[..., Redis],

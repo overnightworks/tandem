@@ -144,6 +144,7 @@ async def test_state_reads_unknown_right_after_a_wipe_and_gone_once_lasts_have_p
     assert await redis_ms(client) >= read_at + milliseconds(LASTS)
 
 
+# Real Redis only: fakeredis may not keep the pace of 100 concurrent acquires within LASTS.
 async def test_later_acquires_shrink_the_structures_of_names_that_expired_unacquired(
     redis_url: str,
     make_client: Callable[..., Redis],
