@@ -5,8 +5,8 @@ import secrets
 from redis import exceptions as redis_errors
 
 from tandem.client import Client
-from tandem.errors import store_error
 from tandem.lua import LUA_KIT
+from tandem.redis_errors import store_error
 
 _TOKEN_BYTES = 16  # 128 random bits per token
 

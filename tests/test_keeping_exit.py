@@ -7,8 +7,6 @@ import pytest
 from tandem.keeping import finished_despite_cancellation
 from tests.support.waiting import within
 
-pytestmark = pytest.mark.integration
-
 
 class _Cleanup:
     """A cleanup task that waits at a gate, then ends as its scenario says."""

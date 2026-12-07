@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 
 import pytest
@@ -7,7 +8,31 @@ import pytest
 from tests.support.proxy import TcpProxy
 from tests.support.waiting import until, within
 
-pytestmark = pytest.mark.imports_adapter
+
+async def _answer_pings(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        with suppress(ConnectionError):
+            while line := await reader.readline():
+                if line == b"PING\r\n":
+                    writer.write(b"+PONG\r\n")
+                    await writer.drain()
+    finally:
+        writer.close()
+
+
+@pytest.fixture
+async def proxy() -> AsyncIterator[TcpProxy]:
+    server = await asyncio.start_server(_answer_pings, "127.0.0.1", 0)
+    try:
+        running = TcpProxy("127.0.0.1", server.sockets[0].getsockname()[1])
+        await running.start()
+        try:
+            yield running
+        finally:
+            await running.stop()
+    finally:
+        server.close()
+        await server.wait_closed()
 
 
 async def test_stop_ends_a_connection_still_held_by_the_proxy():

@@ -38,6 +38,7 @@ layers =
     deadlines | slots | testing
     keeping | wake
     script
+    redis_errors
     spans | errors | keys | lua | client
 
 [importlinter:contract:tandem-testing-kit-has-no-upper-importer]
@@ -71,6 +72,8 @@ modules =
 name = core modules import no adapter
 type = forbidden
 source_modules =
+    tandem.errors
+    tandem.keeping
     tandem.keys
     tandem.lua
     tandem.spans

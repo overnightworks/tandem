@@ -14,14 +14,9 @@ from logline import StepTimer, current_traceparent, unit_trace
 from redis import exceptions as redis_errors
 
 from tandem.client import Client
-from tandem.errors import (
-    Backoff,
-    FailureReason,
-    StoreError,
-    is_outage,
-    store_error,
-)
+from tandem.errors import Backoff, FailureReason, StoreError
 from tandem.keys import wake_channel
+from tandem.redis_errors import is_outage, store_error
 from tandem.spans import checked_span
 
 logger: logging.Logger = logging.getLogger(__name__)

@@ -2,8 +2,6 @@ import pytest
 
 from tandem.errors import BACKOFF_CAP_SECONDS, BACKOFF_FIRST_SECONDS, Backoff, next_backoff
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.mark.parametrize(
     ("delay", "expected"),
