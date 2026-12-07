@@ -1,9 +1,6 @@
-"""The one error tandem raises for a Redis that refused or timed out, and its classification."""
+"""The one error tandem raises for a Redis that refused or timed out, and the loops' back-off."""
 
 from enum import StrEnum
-
-from redis import exceptions as redis_errors
-from redis.exceptions import RedisError
 
 BACKOFF_FIRST_SECONDS = 0.5
 BACKOFF_CAP_SECONDS = 5.0
@@ -30,21 +27,6 @@ class FailureReason(StrEnum):
 
 def failure_reason(error: StoreError) -> FailureReason:
     return FailureReason.OUTAGE if error.outage else FailureReason.REFUSED
-
-
-def is_outage(error: RedisError) -> bool:
-    """True for a lost connection or a timeout; false for a refusal, rejected credentials included.
-
-    redis-py derives its authentication errors from `ConnectionError`, so they are excluded first.
-    """
-    if isinstance(error, redis_errors.AuthenticationError | redis_errors.AuthorizationError):
-        return False
-    return isinstance(error, redis_errors.ConnectionError | redis_errors.TimeoutError)
-
-
-def store_error(operation: str, error: RedisError) -> StoreError:
-    """The `StoreError` for `operation` failing with `error`; raise it `from error`."""
-    return StoreError(f"{operation} failed: {error}", outage=is_outage(error))
 
 
 def next_backoff(seconds: float) -> float:

@@ -56,7 +56,11 @@ flowchart TD
         script["script"]
     end
 
-    subgraph L5["Foundation"]
+    subgraph L5["Redis error mapping"]
+        redis_errors["redis_errors"]
+    end
+
+    subgraph L6["Foundation"]
         client["client"]
         errors["errors"]
         keys["keys"]
@@ -79,15 +83,17 @@ flowchart TD
 
     keeping --> errors
     script --> client
-    script --> errors
     script --> lua
+    script --> redis_errors
     wake --> client
     wake --> errors
     wake --> keys
+    wake --> redis_errors
     wake --> spans
+    redis_errors --> errors
 ```
 
-*Module layers and enforced import boundaries: all imports run strictly downward, so the layers keep `testing` from its siblings and every lower module, while a forbidden contract keeps it from the package root, `locks` and `leases`; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` (derived from `.importlinter` and `src/tandem/*.py`).*
+*Module layers and enforced import boundaries: all imports run strictly downward, so the layers keep `testing` from its siblings and every lower module, while a forbidden contract keeps it from the package root, `locks` and `leases`; `locks`, `leases`, `deadlines`, `slots`, and `testing` also import Foundation modules (`client`, `errors`, `keys`, `spans`) as needed, while only `script` imports `lua` and only `script` and `wake` import `redis_errors` (derived from `.importlinter` and `src/tandem/*.py`).*
 
 Module owners in `tandem`:
 
@@ -117,8 +123,10 @@ Module owners in `tandem`:
 - `testing` owns the helpers for a host's tests. The in-memory wake channel extends `wake`'s one base of
   `following`, so a host's tests run the real handler dispatch, and the `following` cells run against it and
   against Redis alike, so a drift fails tandem's CI.
-- `errors` owns `StoreError`, the one mapping of a Redis failure onto it, its classification as an outage or a
-  refusal, and the back-off of the following and serving loops.
+- `redis_errors` owns `is_outage` and `store_error`, the one mapping of a redis-py failure onto `StoreError`
+  and its classification as an outage or a refusal.
+- `errors` owns `StoreError`, `FailureReason`, and the back-off of the following and serving loops; it imports
+  no `redis`.
 
 ## 3. Runtime View
 
@@ -205,8 +213,8 @@ the events; they are public.
 
 **Proof strategy.** The tests run every cell against a real Redis, and the cells of the plain flow also run
 on fakeredis, the `following` cells also on the in-memory wake channel of `tandem.testing`; the lowest direct
-dependency floors run the same tests. An import contract keeps the `redis` adapter out of the core (`keys`,
-`lua`, `spans`), and adapter-bound test modules carry the `integration` mark. Branch coverage is 100 %,
+dependency floors run the same tests. An import contract keeps the `redis` adapter out of the core (`errors`,
+`keeping`, `keys`, `lua`, `spans`), and adapter-bound test modules carry the `integration` mark. Branch coverage is 100 %,
 measured over all tests. `AGENTS.md` names the commands and the rules for waits and outages.
 
 ## 6. Constraints and reasons

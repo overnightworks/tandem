@@ -68,7 +68,6 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: test module exercises the Redis adapter or a live Redis server",
-    "imports_adapter: unit test module that still imports the Redis adapter",
 ]
 
 [tool.coverage.run]
