@@ -7,7 +7,7 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from tandem import Leases, Liveness, Renewal
+from tandem import Leases, Liveness, Renewal, Roster
 from tandem.keys import lease_keys
 from tests.support.backends import Backend
 from tests.support.deadlines import redis_ms, until_redis_ms
@@ -190,3 +190,18 @@ async def test_a_renewal_whose_reply_is_lost_still_reads_as_the_start_it_was(
 
     assert renewal.started is True
     assert (await direct.state(["pod-a"]))["pod-a"].generation == renewal.generation
+
+
+async def test_live_reads_the_renewed_holders_settled_and_drops_an_ended_one(
+    backend: Backend, new_leases: Callable[..., Leases], settled_epoch: None
+):
+    """Spec: LEASE-10."""
+    leases = new_leases(backend.new_client(), lasts=ENDING_LASTS)
+    await leases.renew("pod-a")
+    renewal = await leases.renew("pod-b")
+
+    assert await leases.live() == Roster(holders=frozenset({"pod-a", "pod-b"}), settled=True)
+
+    await leases.end("pod-b", renewal.generation)
+
+    assert await leases.live() == Roster(holders=frozenset({"pod-a"}), settled=True)
