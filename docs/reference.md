@@ -469,6 +469,8 @@ Decided by the head.
 
 - TESTING-7: Test-only: returns an `EpochSet(key, value)`, a `NamedTuple` that unpacks into `redis.set(*epoch)` on any client (sync, async or a fakeredis server), holding the app's epoch key and a value, with no knowledge of tandem's key layout. With `ran_for`, a positive `timedelta`, it dates the app's Redis as having run for `ran_for`: a lease or lock family whose `lasts` is at most `ran_for` reads settled, a longer one still reads UNKNOWN. With `None` it returns the value `settle_epoch` sets, which settles every family at once. A `ran_for` that is no positive `timedelta` raises `ValueError` naming `ran_for`. The value is on the test machine's clock, which matches Redis `TIME` only where Redis runs on that machine (a container on it, or fakeredis). Production code must not call it, as for `settle_epoch`.
 
+Tandem's own tests prove Deadlines, Slots, Leases, Locks and the basic wake on fakeredis as well as on a real Redis, so a host's tests may use fakeredis for them. The guarantees under outages, restarts and crashes, and the epoch's dating, hold only on a real Redis.
+
 ## Redis layout and retries
 
 Ruled by the operator.

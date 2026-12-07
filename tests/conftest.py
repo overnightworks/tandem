@@ -191,8 +191,12 @@ def proxied_client(proxy: TcpProxy, make_client: Callable[..., Redis]) -> Redis:
 
 
 @pytest.fixture
-async def observer(redis_url: str) -> AsyncIterator[Redis]:
-    """A client for reading server state; its connection carries no test name."""
+async def observer(request: pytest.FixtureRequest, redis_url: str) -> AsyncIterator[Redis]:
+    """A client for reading server state; its connection carries no test name. A test that takes
+    the `backend` fixture reads the server of that backend."""
+    if "backend" in request.fixturenames:
+        yield request.getfixturevalue("backend").new_client(decode_responses=True)
+        return
     client = redis_from_url(redis_url, decode_responses=True)
     yield client
     await client.aclose()
