@@ -1,0 +1,8 @@
+claim_id = "4919f111dce548c9a14eaffef0b22f3e"
+agent = "antigravity-e7a98c23"
+role = "builder"
+base = "106e22c36a191dd980cd9bf05d6be6b183c17047"
+branch = "antigravity-e7a98c23/issue-210-split-pure-errors"
+scope = [".importlinter", "docs/ARCHITECTURE.md", "pyproject.toml", "quality/baseline.toml", "src/tandem/errors.py", "src/tandem/redis_errors.py", "src/tandem/script.py", "src/tandem/wake.py", "tests"]
+opened_commit = "b9ccc4f0108bfea41b8fa0f214150dfc8aa50ca1"
+whole_reason = "Splitting one module moves its importers, its import-layer line, the core list and the marks of the tests whose subject becomes core together."
