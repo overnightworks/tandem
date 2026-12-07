@@ -24,8 +24,8 @@ dependencies = [
 
 tandem declares `overnightworks-logline>=1.17.0,<2` by name, so the host pins the logline tag (`vA.B.C`
 inside that range) beside tandem's, and one logline runs in the process. A host without that pin asks the
-package index, where the name is not registered. A host's Dependabot entry for uv ignores `overnightworks-*`,
-because Dependabot looks the name up on PyPI. Tags are never moved; a broken release gets the next patch tag.
+package index, where the name is not registered. A host's Dependabot entry for uv handles the fleet names as quality's `docs/release.md`
+("Depending on a fleet package") states. Tags are never moved; a broken release gets the next patch tag.
 
 ## Quick start
 
