@@ -1,8 +1,0 @@
-claim_id = "1386c781ac0d4170ba49e1f9d2e33bf8"
-agent = "antigravity-e7a98c23"
-role = "builder"
-base = "5e0ce1645219a900fb24838c554e6e40e9160c76"
-branch = "antigravity-e7a98c23/issue-209-r11-core-imports-no-adapter"
-scope = [".importlinter", "docs/ARCHITECTURE.md", "pyproject.toml", "quality/baseline.toml", "tests"]
-opened_commit = "5322bfed15d03367ed7010bb6dd32d3a2d888873"
-whole_reason = "One contract, its markers on every adapter-bound test module and its baseline change together."
