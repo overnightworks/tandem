@@ -14,6 +14,8 @@ from tests.support.log_fields import field
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import within
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture(params=["kept", "held"])
 def entry(

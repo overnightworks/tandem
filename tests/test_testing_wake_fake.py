@@ -11,6 +11,8 @@ from tandem import StoreError, Wake
 from tandem.testing import FakeWakeBus, FakeWakeChannel
 from tests.support.waiting import BOUND, until
 
+pytestmark = pytest.mark.integration
+
 
 async def enter_and_leave(
     channel: FakeWakeChannel,

@@ -15,6 +15,8 @@ from tests.support.proxy import TcpProxy
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import until, within
 
+pytestmark = pytest.mark.integration
+
 _LOGGER = "tandem.leases"
 
 

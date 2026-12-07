@@ -10,6 +10,8 @@ from redis.asyncio import Redis
 from tandem import Locks, Slots, StoreError
 from tests.support.slots import POOL
 
+pytestmark = pytest.mark.integration
+
 
 @dataclass(frozen=True)
 class _Structure:

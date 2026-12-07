@@ -12,6 +12,8 @@ from tests.support.reader import Reader
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import BOUND, until, within
 
+pytestmark = pytest.mark.integration
+
 
 def _no_task_is_left(
     tasks_before: set[asyncio.Task[object]], proxy: TcpProxy | None = None

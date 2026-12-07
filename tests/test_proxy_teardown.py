@@ -7,6 +7,8 @@ import pytest
 from tests.support.proxy import TcpProxy
 from tests.support.waiting import until, within
 
+pytestmark = pytest.mark.imports_adapter
+
 
 async def test_stop_ends_a_connection_still_held_by_the_proxy():
     proxy = TcpProxy("127.0.0.1", 1)

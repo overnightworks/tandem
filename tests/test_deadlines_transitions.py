@@ -18,6 +18,8 @@ from tests.support.deadlines import (
     state_of,
 )
 
+pytestmark = pytest.mark.integration
+
 LATER = timedelta(seconds=60)
 _SET_IN_A_SCRIPT = KEYS_OF_THE_SCRIPT + "tandem.deadline_set(keys, ARGV[1], ARGV[2])"
 

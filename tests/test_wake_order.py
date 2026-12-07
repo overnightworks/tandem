@@ -15,6 +15,8 @@ from tests.support.reader import Reader, Resynced
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import BOUND_SECONDS, until, within
 
+pytestmark = pytest.mark.integration
+
 REPLACEMENT_MESSAGES = 20
 
 

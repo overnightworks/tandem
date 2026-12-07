@@ -20,6 +20,8 @@ from tests.support.deadlines import (
 )
 from tests.support.proxy import TcpProxy
 
+pytestmark = pytest.mark.integration
+
 LATER = timedelta(seconds=60)
 
 

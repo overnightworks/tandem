@@ -1,11 +1,14 @@
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Deadlines
 from tests.support.deadlines import claim_when_due, claimed_key, state_of
 from tests.support.restart import restart
+
+pytestmark = pytest.mark.integration
 
 
 async def test_a_redis_restart_takes_every_pending_deadline_with_it(

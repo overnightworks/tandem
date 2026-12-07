@@ -1,11 +1,14 @@
 from collections.abc import Callable
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Slots
 from tandem.keys import slot_key
 from tests.support.backends import Backend
 from tests.support.slots import FAMILY, take_hold_left_expired_beside_a_live_one
+
+pytestmark = pytest.mark.integration
 
 
 async def test_release_frees_every_pool_of_the_hold_and_a_second_release_returns_false(

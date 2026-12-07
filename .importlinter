@@ -66,3 +66,13 @@ type = independence
 modules =
     tandem.leases
     tandem.locks
+
+[importlinter:contract:core-imports-no-adapter]
+name = core modules import no adapter
+type = forbidden
+source_modules =
+    tandem.keys
+    tandem.lua
+    tandem.spans
+forbidden_modules =
+    redis

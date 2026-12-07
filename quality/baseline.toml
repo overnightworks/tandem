@@ -2,4 +2,7 @@
 
 [clones]
 
+[adapter_imports]
+tests = 1
+
 [test_twins]

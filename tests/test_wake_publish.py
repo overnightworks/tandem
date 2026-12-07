@@ -15,6 +15,8 @@ from tests.support.reader import Reader
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import within
 
+pytestmark = pytest.mark.integration
+
 
 async def _publisher_through(
     proxy: TcpProxy, make_client: Callable[..., Redis], key_prefix: str

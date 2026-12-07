@@ -30,6 +30,8 @@ from tests.support.serving import (
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import elapsed, within
 
+pytestmark = pytest.mark.integration
+
 _HOST_LOGGER = "host.handler"
 
 

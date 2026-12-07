@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Liveness, Locks, LockState
@@ -10,6 +11,8 @@ from tandem.spans import milliseconds
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.waiting import until
+
+pytestmark = pytest.mark.integration
 
 LASTS = timedelta(milliseconds=300)
 

@@ -15,6 +15,8 @@ from tests.support.proxy import TcpProxy
 from tests.support.strings import ANY_STRINGS
 from tests.support.waiting import until
 
+pytestmark = pytest.mark.integration
+
 LASTS = timedelta(milliseconds=300)
 ENDING_LASTS = timedelta(seconds=2)
 

@@ -2,12 +2,15 @@ import signal
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Locks
 from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import redis_ms
 from tests.support.locks import expiry_of, until_acquirable
+
+pytestmark = pytest.mark.integration
 
 LASTS_MS = 1500
 

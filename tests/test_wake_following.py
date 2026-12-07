@@ -19,6 +19,8 @@ from tests.support.redis_client import typed_redis
 from tests.support.waiting import BOUND, until, within
 from tests.support.wake_backends import Channel, WakeBackend
 
+pytestmark = pytest.mark.integration
+
 _TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 _INCOMING_TRACEPARENT = f"00-{_TRACE_ID}-b7ad6b7169203331-01"
 

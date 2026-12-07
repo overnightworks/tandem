@@ -12,6 +12,8 @@ from tandem import Leases, StoreError
 from tests.support.log_fields import field
 from tests.support.waiting import within
 
+pytestmark = pytest.mark.integration
+
 type LeaseCall = Callable[[Leases], Awaitable[object]]
 
 _HOLDER = "pod-a"

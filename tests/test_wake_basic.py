@@ -14,6 +14,8 @@ from tests.support.reader import Reader, Resynced
 from tests.support.redis_client import TypedPubSub, typed_redis
 from tests.support.waiting import BOUND, BOUND_SECONDS, block_loop_for, until
 
+pytestmark = pytest.mark.integration
+
 
 async def test_resubscribed_comes_first_and_every_wake_after_it(backend: Backend, key_prefix: str):
     """Spec: WAKE-11, WAKE-19, WAKE-26."""

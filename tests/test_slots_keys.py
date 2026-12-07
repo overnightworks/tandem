@@ -10,6 +10,8 @@ from tandem.keys import deadline_keys, lapse_keys, lease_keys, lock_keys, slot_k
 from tests.support.keys import keys_of
 from tests.support.slots import FAMILY
 
+pytestmark = pytest.mark.integration
+
 
 async def test_every_key_after_use_is_the_slot_key(
     redis_url: str,

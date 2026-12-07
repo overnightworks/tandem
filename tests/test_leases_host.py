@@ -13,6 +13,8 @@ from tests.support.host_script import HostScript
 from tests.support.leases import Handled, serving, until_gone, wipe
 from tests.support.waiting import until, within
 
+pytestmark = pytest.mark.integration
+
 LASTS = timedelta(milliseconds=300)
 HOLDER = "pod-a"
 OTHER_HOLDER = "pod-b"

@@ -1,9 +1,12 @@
 import asyncio
 from collections.abc import Callable
 
+import pytest
 from redis.asyncio import Redis
 
 from tests.support.restart import restart
+
+pytestmark = pytest.mark.integration
 
 RESTARTS = 8
 # Well above a supervisor-loop restart (tens of milliseconds) and below the sixth delay of Docker's

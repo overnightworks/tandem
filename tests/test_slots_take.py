@@ -7,6 +7,8 @@ from tandem import Slots
 from tests.support.backends import Backend
 from tests.support.strings import ANY_STRINGS
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize("cap", [1, 3])
 async def test_takes_up_to_the_cap_succeed_and_the_next_returns_none(

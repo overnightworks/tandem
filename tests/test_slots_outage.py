@@ -8,6 +8,8 @@ from redis.backoff import NoBackoff
 from tandem import Slots, StoreError
 from tests.support.proxy import TcpProxy
 
+pytestmark = pytest.mark.integration
+
 Operation = Callable[[Slots], Awaitable[object]]
 
 OPERATIONS: list[Operation] = [
