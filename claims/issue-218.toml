@@ -1,0 +1,7 @@
+claim_id = "21713049b7394e37b8ae484a576a8c32"
+agent = "Claude fd894e66-b92a-41be-b8dc-e368c5a757e2"
+role = "builder"
+base = "0a2a57d7bf0ce3dbd0456de04e4fdd446a01ecf2"
+branch = "claude/issue-218-dependabot-accepts-tandem-s-uv-entry-aga"
+scope = [".github/dependabot.yml"]
+opened_commit = "0bc86c5cfa90451757ce18b486f50fb3aa2b1bdf"
