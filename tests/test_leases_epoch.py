@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Leases, LeaseState, Liveness, Roster
@@ -9,6 +10,8 @@ from tests.support.deadlines import redis_ms
 from tests.support.leases import Handled, serving, until_gone, wipe
 from tests.support.restart import restart
 from tests.support.waiting import until
+
+pytestmark = pytest.mark.integration
 
 LASTS_MS = 400
 LASTS = timedelta(milliseconds=LASTS_MS)

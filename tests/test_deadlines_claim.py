@@ -11,6 +11,8 @@ from tests.support.backends import Backend
 from tests.support.deadlines import claim_when_due, redis_ms, state_of, until_redis_ms
 from tests.support.proxy import TcpProxy
 
+pytestmark = pytest.mark.integration
+
 DUE_IN = timedelta(milliseconds=300)
 SHORT_CLAIM = timedelta(milliseconds=300)
 

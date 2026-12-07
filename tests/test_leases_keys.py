@@ -10,6 +10,8 @@ from tandem.keys import deadline_keys, lapse_keys, lease_keys, wake_channel
 from tests.support.keys import keys_of
 from tests.support.leases import Handled, serving
 
+pytestmark = pytest.mark.integration
+
 LASTS = timedelta(milliseconds=200)
 
 

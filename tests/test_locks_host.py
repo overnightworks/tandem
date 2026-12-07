@@ -10,6 +10,8 @@ from tests.support.host_script import HostScript
 from tests.support.locks import wipe
 from tests.support.waiting import until
 
+pytestmark = pytest.mark.integration
+
 LASTS = timedelta(milliseconds=300)
 
 # A host's admit: it reads the lock with `tandem.lock_state` and counts an admission only when the

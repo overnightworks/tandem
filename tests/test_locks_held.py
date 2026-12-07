@@ -20,6 +20,8 @@ from tests.support.redis_client import typed_redis
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import BOUND_SECONDS, elapsed, until, within
 
+pytestmark = pytest.mark.integration
+
 _LOGGER = "tandem.locks"
 
 

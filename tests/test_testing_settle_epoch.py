@@ -13,6 +13,8 @@ from tests.support.leases import wipe as wipe_leases
 from tests.support.locks import wipe as wipe_locks
 from tests.support.redis_client import sync_redis_from_url
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize("lasts", [timedelta(seconds=30), timedelta(days=36500), timedelta.max])
 @pytest.mark.parametrize(

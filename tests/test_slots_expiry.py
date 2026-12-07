@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Slots
@@ -8,6 +9,8 @@ from tandem.keys import slot_key
 from tests.support.deadlines import until_redis_ms
 from tests.support.slots import FAMILY, take_hold_left_expired_beside_a_live_one
 from tests.support.waiting import until
+
+pytestmark = pytest.mark.integration
 
 LASTS = timedelta(milliseconds=300)
 LONG_LASTS = timedelta(hours=1)

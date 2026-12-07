@@ -11,6 +11,8 @@ from tests.support.leases import liveness_of, until_gone
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import within
 
+pytestmark = pytest.mark.integration
+
 LASTS = timedelta(milliseconds=300)
 LONG_LASTS = timedelta(seconds=30)
 READERS = 3

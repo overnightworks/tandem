@@ -20,6 +20,8 @@ from tests.support.serving import CLAIM_FOR, FAMILY, LASTS, LapseEntry
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import within
 
+pytestmark = pytest.mark.integration
+
 
 async def _start_process(*arguments: str) -> asyncio.subprocess.Process:
     return await start("tests.support.lease_process", *arguments)

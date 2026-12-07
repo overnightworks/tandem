@@ -1,9 +1,12 @@
 from collections.abc import Callable
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Slots
 from tests.support.restart import restart
+
+pytestmark = pytest.mark.integration
 
 
 async def test_after_a_redis_restart_takes_are_granted_at_once(

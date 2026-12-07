@@ -9,6 +9,8 @@ from tandem import Liveness, Locks, StoreError
 from tests.support.proxy import TcpProxy
 from tests.support.store_failures import StoreFailure
 
+pytestmark = pytest.mark.integration
+
 Operation = Callable[[Locks], Awaitable[object]]
 
 OPERATIONS: list[Operation] = [

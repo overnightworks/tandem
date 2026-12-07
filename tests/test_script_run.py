@@ -24,6 +24,8 @@ from tests.support.proxy import TcpProxy
 from tests.support.reader import Reader
 from tests.support.redis_client import typed_redis
 
+pytestmark = pytest.mark.integration
+
 _DEADLINE_AND_WAKE = (
     KEYS_OF_THE_SCRIPT
     + "tandem.deadline_set(keys, ARGV[1], ARGV[2])\nreturn tandem.wake(ARGV[3], ARGV[4])"

@@ -6,6 +6,8 @@ from redis.asyncio import Redis
 from tandem import StoreError, WakeChannel
 from tests.support.reader import Reader
 
+pytestmark = pytest.mark.integration
+
 
 async def test_a_publish_that_redis_refuses_raises_store_error(
     url_denying: Callable[[str], Awaitable[str]], make_client: Callable[..., Redis], key_prefix: str

@@ -11,6 +11,8 @@ from tests.support.keys import keys_of
 from tests.support.locks import expiry_of
 from tests.support.strings import ANY_STRINGS
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize("name", ["x", "epoch", "wake", "d", "l", "lock", "expiry", "generation"])
 async def test_a_family_named_like_a_lease_family_or_a_fixed_key_shares_no_key_and_no_type(

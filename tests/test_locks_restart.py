@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from redis.asyncio import Redis
 
 from tandem import Liveness, Locks, LockState
@@ -8,6 +9,8 @@ from tests.support.deadlines import redis_ms
 from tests.support.locks import until_acquirable
 from tests.support.restart import restart
 from tests.support.waiting import until
+
+pytestmark = pytest.mark.integration
 
 LASTS_MS = 600
 LASTS = timedelta(milliseconds=LASTS_MS)

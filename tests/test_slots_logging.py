@@ -1,11 +1,14 @@
 from collections.abc import Callable
 
+import pytest
 from logline import Outcome
 from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Slots
 from tests.support.slots import POOL
+
+pytestmark = pytest.mark.integration
 
 
 async def test_a_full_pool_answers_ok_and_no_line_carries_a_pool_or_a_token(

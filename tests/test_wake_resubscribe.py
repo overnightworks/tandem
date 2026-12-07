@@ -19,6 +19,8 @@ from tests.support.reader import Reader
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import elapsed, within
 
+pytestmark = pytest.mark.integration
+
 _REDIS_PY_VERSION = tuple(int(part) for part in redis.__version__.split(".")[:3])
 _QUIET_SOCKET_TIMEOUT_SECONDS = 0.2
 _QUIET_INTERVALS = 5

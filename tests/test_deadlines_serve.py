@@ -22,6 +22,8 @@ from tests.support.deadlines import (
 from tests.support.serving import CLAIM_FOR, DueEntry
 from tests.support.waiting import until, within
 
+pytestmark = pytest.mark.integration
+
 LOGGER = DueEntry.logger
 _HOST_LOGGER = "host.handler"
 

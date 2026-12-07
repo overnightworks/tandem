@@ -22,6 +22,8 @@ from tests.support.deadlines import (
 )
 from tests.support.proxy import TcpProxy
 
+pytestmark = pytest.mark.integration
+
 LATER = timedelta(seconds=60)
 _ARM_IN_A_SCRIPT = KEYS_OF_THE_SCRIPT + "return tandem.deadline_arm(keys, ARGV[1], ARGV[2])"
 

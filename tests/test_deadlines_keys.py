@@ -11,6 +11,8 @@ from tests.support.deadlines import claim_when_due, key_names
 from tests.support.keys import keys_of
 from tests.support.strings import ANY_STRINGS
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize(
     ("argument", "value"),
