@@ -1,8 +1,0 @@
-claim_id = "0b98a00ef3984c4a896999f0e03dca1e"
-agent = "Claude fd894e66-b92a-41be-b8dc-e368c5a757e2"
-role = "builder"
-base = "94d4ab48882edc852ac0807298b23527064ee919"
-branch = "claude/issue-214-leases-and-locks-are-proven-on-fakeredis"
-scope = ["docs/ARCHITECTURE.md", "docs/reference.md", "tests"]
-opened_commit = "5b2a4104c116271cabfbe0a076e18a0cb25606e1"
-whole_reason = "The cells, their shared support and the one reference sentence that names what they prove change together."
