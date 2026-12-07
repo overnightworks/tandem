@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 
 from tandem import Leases, Liveness, Renewal, StoreError
 from tandem.errors import BACKOFF_FIRST_SECONDS
+from tests.support.backends import Backend
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.keeping import EVERY, HOLDER, LASTS, LONG_EVERY, LONG_LASTS
 from tests.support.leases import liveness_of, until_gone
@@ -42,10 +43,10 @@ async def _stalled_at_exit(proxy: TcpProxy, task: asyncio.Task[None]) -> None:
 
 
 async def test_kept_renews_before_its_body_runs_and_ends_the_lease_at_exit(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-11."""
-    leases = new_leases(make_client(redis_url), lasts=LASTS)
+    leases = new_leases(backend.new_client(), lasts=LASTS)
 
     async with leases.kept(HOLDER, every=EVERY) as hold:
         assert await liveness_of(leases, HOLDER) is Liveness.ALIVE

@@ -11,6 +11,7 @@ from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Liveness, LockLost, Locks, StoreError
+from tests.support.backends import Backend
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LASTS, RIDE_OUT_LASTS
 from tests.support.locks import FAMILY, expiry_of, wipe
@@ -82,9 +83,13 @@ async def _acquired(locks: Locks) -> str:
 
 
 async def test_held_extends_before_its_block_runs_then_every_every_and_releases_at_exit(
-    pod: Locks, observer: Redis, log_lines: LogStream
+    backend: Backend,
+    new_locks: Callable[..., Locks],
+    observer: Redis,
+    log_lines: LogStream,
 ):
     """Spec: LOCK-12, LOG-36."""
+    pod = new_locks(backend.new_client(), lasts=LASTS)
     generation = await _acquired(pod)
 
     async with pod.held(LOCK_NAME, generation, every=EVERY):

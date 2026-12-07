@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 
 from tandem import Deadlines, Leases, Locks, Slots
 from tandem.keys import deadline_keys, lapse_keys, lease_keys, lock_keys, wake_channel
+from tests.support.backends import Backend
 from tests.support.keys import keys_of
 from tests.support.locks import expiry_of
 from tests.support.strings import ANY_STRINGS
@@ -98,14 +99,13 @@ def test_a_lasts_read_from_configuration_that_is_no_timedelta_fails_at_construct
 @pytest.mark.parametrize("name", ANY_STRINGS)
 async def test_a_name_may_be_any_string_and_is_never_a_key_segment(
     name: str,
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     new_locks: Callable[..., Locks],
     observer: Redis,
     key_prefix: str,
 ):
     """Spec: LOCK-2, LAYOUT-3, LAYOUT-5."""
-    locks = new_locks(make_client(redis_url))
+    locks = new_locks(backend.new_client())
     keys = lock_keys(key_prefix, "gpu")
 
     generation = await locks.acquire(name)

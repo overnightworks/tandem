@@ -7,8 +7,9 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from tandem import Leases, Liveness, Renewal
+from tandem import Leases, Liveness, Renewal, Roster
 from tandem.keys import lease_keys
+from tests.support.backends import Backend
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.proxy import TcpProxy
@@ -22,10 +23,10 @@ ENDING_LASTS = timedelta(seconds=2)
 
 
 async def test_concurrent_renewals_of_one_absent_holder_start_exactly_one_lease(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-5."""
-    pods = [new_leases(make_client(redis_url)) for _ in range(8)]
+    pods = [new_leases(backend.new_client()) for _ in range(8)]
 
     renewals = await asyncio.gather(*(pod.renew("pod-a") for pod in pods))
 
@@ -35,10 +36,10 @@ async def test_concurrent_renewals_of_one_absent_holder_start_exactly_one_lease(
 
 
 async def test_a_renewal_of_a_live_lease_keeps_its_generation_and_reads_alive(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-4."""
-    leases = new_leases(make_client(redis_url))
+    leases = new_leases(backend.new_client())
 
     first = await leases.renew("pod-a")
     second = await leases.renew("pod-a")
@@ -58,10 +59,10 @@ async def test_the_state_of_no_holder_is_empty_without_a_round_trip(
 
 
 async def test_a_lapse_that_serve_lapses_claimed_reads_gone_and_a_renewal_starts_a_new_generation(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-5, LEASE-21."""
-    client = make_client(redis_url)
+    client = backend.new_client()
     leases = new_leases(client, lasts=LASTS)
     old = await leases.renew("pod-a")
     handled = Handled(hold=True)
@@ -80,10 +81,10 @@ async def test_a_lapse_that_serve_lapses_claimed_reads_gone_and_a_renewal_starts
 
 
 async def test_ending_the_current_generation_removes_the_lease_and_a_stale_one_changes_nothing(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-6."""
-    leases = new_leases(make_client(redis_url), lasts=ENDING_LASTS)
+    leases = new_leases(backend.new_client(), lasts=ENDING_LASTS)
     first = await leases.renew("pod-a")
     handled = Handled()
 
@@ -101,10 +102,10 @@ async def test_ending_the_current_generation_removes_the_lease_and_a_stale_one_c
 
 
 async def test_an_expired_lease_reaches_a_handler_once_and_a_renewal_after_it_starts_again(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-5, LEASE-16."""
-    client = make_client(redis_url)
+    client = backend.new_client()
     leases = new_leases(client, lasts=LASTS)
     old = await leases.renew("pod-a")
     await until_redis_ms(client, await redis_ms(client) + 300)
@@ -121,14 +122,13 @@ async def test_an_expired_lease_reaches_a_handler_once_and_a_renewal_after_it_st
 
 
 async def test_end_drops_the_holder_from_the_generation_record(
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     observer: Redis,
     new_leases: Callable[..., Leases],
     key_prefix: str,
 ):
     """Spec: LEASE-6."""
-    leases = new_leases(make_client(redis_url), lasts=timedelta(seconds=30))
+    leases = new_leases(backend.new_client(), lasts=timedelta(seconds=30))
     generations = lease_keys(key_prefix, "owner").generation
     ended = await leases.renew("pod-ended")
     await leases.renew("pod-kept")
@@ -140,14 +140,13 @@ async def test_end_drops_the_holder_from_the_generation_record(
 
 
 async def test_the_sweep_drops_a_lapsed_holder_from_the_generation_record(
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     observer: Redis,
     new_leases: Callable[..., Leases],
     key_prefix: str,
 ):
     """Spec: LEASE-16."""
-    leases = new_leases(make_client(redis_url), lasts=LASTS)
+    leases = new_leases(backend.new_client(), lasts=LASTS)
     generations = lease_keys(key_prefix, "owner").generation
     await leases.renew("pod-lapsed")
     await until_gone(leases, "pod-lapsed")
@@ -162,12 +161,11 @@ async def test_the_sweep_drops_a_lapsed_holder_from_the_generation_record(
 @pytest.mark.parametrize("holder", ANY_STRINGS)
 async def test_a_holder_may_be_any_string(
     holder: str,
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     new_leases: Callable[..., Leases],
 ):
     """Spec: LEASE-3."""
-    leases = new_leases(make_client(redis_url))
+    leases = new_leases(backend.new_client())
 
     renewal = await leases.renew(holder)
 
@@ -192,3 +190,18 @@ async def test_a_renewal_whose_reply_is_lost_still_reads_as_the_start_it_was(
 
     assert renewal.started is True
     assert (await direct.state(["pod-a"]))["pod-a"].generation == renewal.generation
+
+
+async def test_live_reads_the_renewed_holders_settled_and_drops_an_ended_one(
+    backend: Backend, new_leases: Callable[..., Leases], settled_epoch: None
+):
+    """Spec: LEASE-10."""
+    leases = new_leases(backend.new_client(), lasts=ENDING_LASTS)
+    await leases.renew("pod-a")
+    renewal = await leases.renew("pod-b")
+
+    assert await leases.live() == Roster(holders=frozenset({"pod-a", "pod-b"}), settled=True)
+
+    await leases.end("pod-b", renewal.generation)
+
+    assert await leases.live() == Roster(holders=frozenset({"pod-a"}), settled=True)

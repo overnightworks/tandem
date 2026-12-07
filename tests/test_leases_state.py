@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 
 from tandem import Leases, LeaseState, Liveness
 from tandem.keys import lease_keys
+from tests.support.backends import Backend
 from tests.support.leases import liveness_of, until_gone
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import within
@@ -20,14 +21,13 @@ CYCLES = 8
 
 
 async def test_a_live_holder_reads_alive_with_its_generation_and_its_expiry_unchanged(
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     observer: Redis,
     new_leases: Callable[..., Leases],
     key_prefix: str,
 ):
     """Spec: LEASE-7."""
-    leases = new_leases(make_client(redis_url), lasts=LONG_LASTS)
+    leases = new_leases(backend.new_client(), lasts=LONG_LASTS)
     renewal = await leases.renew("pod-a")
     expiry = lease_keys(key_prefix, "owner").expiry
     expires_before = await observer.zscore(expiry, "pod-a")
@@ -42,14 +42,13 @@ async def test_a_live_holder_reads_alive_with_its_generation_and_its_expiry_unch
 
 
 async def test_reading_the_state_of_an_absent_holder_creates_no_lease(
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     observer: Redis,
     new_leases: Callable[..., Leases],
     key_prefix: str,
 ):
     """Spec: LEASE-7."""
-    leases = new_leases(make_client(redis_url))
+    leases = new_leases(backend.new_client())
     keys = lease_keys(key_prefix, "owner")
 
     await leases.state(["pod-a"])
@@ -60,13 +59,12 @@ async def test_reading_the_state_of_an_absent_holder_creates_no_lease(
 
 @pytest.mark.parametrize("ended_first", [True, False], ids=["ended", "expired"])
 async def test_an_ended_or_expired_holder_reads_gone_without_generation_or_remaining(
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     new_leases: Callable[..., Leases],
     ended_first: bool,
 ):
     """Spec: LEASE-8."""
-    leases = new_leases(make_client(redis_url), lasts=LASTS)
+    leases = new_leases(backend.new_client(), lasts=LASTS)
     renewal = await leases.renew("pod-a")
     if ended_first:
         assert await leases.end("pod-a", renewal.generation) is True
@@ -77,10 +75,10 @@ async def test_an_ended_or_expired_holder_reads_gone_without_generation_or_remai
 
 
 async def test_a_lapsed_and_renewed_holder_reads_the_new_generation_and_the_old_one_ends_nothing(
-    redis_url: str, make_client: Callable[..., Redis], new_leases: Callable[..., Leases]
+    backend: Backend, new_leases: Callable[..., Leases]
 ):
     """Spec: LEASE-6, LEASE-7."""
-    leases = new_leases(make_client(redis_url), lasts=LASTS)
+    leases = new_leases(backend.new_client(), lasts=LASTS)
     old = await leases.renew("pod-a")
     await until_gone(leases, "pod-a")
 
@@ -106,6 +104,7 @@ def _readable_at(tick: int, generations: Sequence[str]) -> frozenset[tuple[Liven
     ][step]
 
 
+# Real Redis only: fakeredis answers without yielding to the loop, so the readers starve the writer.
 async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generation_live_then(
     redis_url: str,
     make_client: Callable[..., Redis],
@@ -165,14 +164,13 @@ async def test_a_state_racing_renewals_and_ends_of_its_holder_reads_the_generati
 
 
 async def test_many_holders_read_in_one_round_trip_each_by_its_own_liveness(
-    redis_url: str,
-    make_client: Callable[..., Redis],
+    backend: Backend,
     new_leases: Callable[..., Leases],
     settled_epoch: None,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Spec: LEASE-7."""
-    client = make_client(redis_url)
+    client = backend.new_client()
     leases = new_leases(client, lasts=LONG_LASTS)
     alive = await leases.renew("alive")
     ended = await leases.renew("ended")
