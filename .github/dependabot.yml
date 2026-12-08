@@ -32,4 +32,4 @@ updates:
       fleet:
         patterns:
           - "overnightworks-*"
-    versioning-strategy: widen
+    versioning-strategy: increase-if-necessary
