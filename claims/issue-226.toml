@@ -1,0 +1,7 @@
+claim_id = "e4037990c6d247e4b5f806fc2335de45"
+agent = "Claude 915bfd44-2c28-46b1-a55b-fc75ce97fa50"
+role = "builder"
+base = "9b6f2e07be8bc539fecf1bc33b7ed551f0c17830"
+branch = "claude/issue-226-the-key-literal-check-says-what-it-judge"
+scope = ["scripts/check_key_literals.py", "tests/scripts/test_check_key_literals.py"]
+opened_commit = "6eea2fd864a8c434f63f4a0ab6fe993a1691ba7d"
