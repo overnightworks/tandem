@@ -196,10 +196,10 @@ class _LapseLines:
         timer.add(**self.round_counts(0, 0))
         return timer
 
-    def handling_timer(self, due: Due) -> StepTimer:
+    def handling_timer(self, due: Due, /) -> StepTimer:
         return _lease_step("lapse_handling.ended", self._family, _lapse_of(due).holder)
 
-    def handler_failed(self, due: Due, error: Exception) -> None:
+    def handler_failed(self, due: Due, error: Exception, /) -> None:
         logger.error(
             "lapse_handler.failed",
             extra={
