@@ -1,0 +1,7 @@
+claim_id = "4c8e7ecc4a0b43c49e34705cb9b8ea32"
+agent = "Claude 915bfd44-2c28-46b1-a55b-fc75ce97fa50"
+role = "builder"
+base = "6fa1f536835ff037863181d241a4ffdfed4d0b09"
+branch = "fix/board-dependency-paths-pyproject"
+scope = [".aco/board.toml"]
+opened_commit = "83dc112c6cae57b6d549e55b0154ac1bea123416"
