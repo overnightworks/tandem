@@ -241,10 +241,10 @@ class _DeadlineLines:
             "deadline_round.ended", logger, deadline_kind=self._kind, **self.round_counts(0, 0)
         )
 
-    def handling_timer(self, due: Due) -> StepTimer:
+    def handling_timer(self, _due: Due) -> StepTimer:
         return StepTimer("deadline_handling.ended", logger, deadline_kind=self._kind)
 
-    def handler_failed(self, due: Due, error: Exception) -> None:
+    def handler_failed(self, _due: Due, error: Exception) -> None:
         logger.error(
             "deadline_handler.failed",
             extra={"error_type": type(error).__name__, "deadline_kind": self._kind},
