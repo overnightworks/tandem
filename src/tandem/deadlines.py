@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import NoReturn, Protocol, cast
@@ -218,15 +218,15 @@ class Deadlines(DeadlineQueue):
 
 class ServingLines(Protocol):
     """What a serving loop writes: each owner names its own events, which logline's check reads as
-    literals. The `fields` of a due key come from the owner's `due_fields` and identify it."""
+    literals. Each owner derives the fields that identify a `Due` from it."""
 
     def round_counts(self, claimed: int, failed: int) -> dict[str, int]: ...
 
     def round_timer(self) -> StepTimer: ...
 
-    def handling_timer(self, fields: Mapping[str, str]) -> StepTimer: ...
+    def handling_timer(self, due: Due) -> StepTimer: ...
 
-    def handler_failed(self, fields: Mapping[str, str], error: Exception) -> None: ...
+    def handler_failed(self, due: Due, error: Exception) -> None: ...
 
 
 class _DeadlineLines:
@@ -241,15 +241,13 @@ class _DeadlineLines:
             "deadline_round.ended", logger, deadline_kind=self._kind, **self.round_counts(0, 0)
         )
 
-    def handling_timer(self, fields: Mapping[str, str]) -> StepTimer:
-        timer = StepTimer("deadline_handling.ended", logger, deadline_kind=self._kind)
-        timer.add(**fields)
-        return timer
+    def handling_timer(self, due: Due) -> StepTimer:
+        return StepTimer("deadline_handling.ended", logger, deadline_kind=self._kind)
 
-    def handler_failed(self, fields: Mapping[str, str], error: Exception) -> None:
+    def handler_failed(self, due: Due, error: Exception) -> None:
         logger.error(
             "deadline_handler.failed",
-            extra={"error_type": type(error).__name__, "deadline_kind": self._kind, **fields},
+            extra={"error_type": type(error).__name__, "deadline_kind": self._kind},
             exc_info=error,
         )
 
@@ -310,7 +308,6 @@ async def serve_queue(
     every: timedelta,
     before_claim: Callable[[], Awaitable[None]] | None,
     lines: ServingLines,
-    due_fields: Callable[[Due], Mapping[str, str]] | None = None,
 ) -> NoReturn:
     """Serve what comes due on `queue` until cancelled: the loop of `serve_due` and `serve_lapses`.
 
@@ -320,7 +317,7 @@ async def serve_queue(
     is not `handle`'s ends the loop.
     """
     pause = checked_span(every, argument="every").total_seconds()
-    serving = _Serving(queue, handle, before_claim, lines, due_fields)
+    serving = _Serving(queue, handle, before_claim, lines)
     backoff = Backoff()
     while True:
         if await serving.round():
@@ -337,14 +334,12 @@ class _Serving:
         handle: Callable[[Due], Awaitable[None]],
         before_claim: Callable[[], Awaitable[None]] | None,
         lines: ServingLines,
-        due_fields: Callable[[Due], Mapping[str, str]] | None,
     ) -> None:
         self._queue = queue
         self._handle = handle
         self._claim_seconds = queue.claim_for.total_seconds()
         self._before_claim = before_claim
         self._lines = lines
-        self._due_fields = due_fields
         self._failed_runs = FailedRuns()
 
     async def round(self) -> bool:
@@ -380,9 +375,6 @@ class _Serving:
             tally.end(timer, self._lines)
         return False
 
-    def _fields_of(self, due: Due) -> Mapping[str, str]:
-        return {} if self._due_fields is None else self._due_fields(due)
-
     async def _claim_batch(self) -> dict[Due, _Claim]:
         claimed_at = loop_time()
         batch = await self._queue.claim_due(limit=_BATCH)
@@ -412,11 +404,10 @@ class _Serving:
             # Whatever ended the claim owns the key now: no `handle`, no `done`, no line.
             del claims[due]
             return
-        fields = self._fields_of(due)
         failure = None
         with unit_trace(None):
             try:
-                async with self._lines.handling_timer(fields) as timer:
+                async with self._lines.handling_timer(due) as timer:
                     try:
                         await self._handle(due)
                     except Exception:
@@ -426,7 +417,7 @@ class _Serving:
             except Exception as error:
                 failure = error
                 if _store_error_in(error) is None:
-                    self._lines.handler_failed(fields, error)
+                    self._lines.handler_failed(due, error)
         del claims[due]
         if failure is not None:
             tally.failed += 1
