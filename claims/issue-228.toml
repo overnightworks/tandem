@@ -1,0 +1,7 @@
+claim_id = "c3a690e1bdad4f23bd390c5f55b37122"
+agent = "Claude 915bfd44-2c28-46b1-a55b-fc75ce97fa50"
+role = "builder"
+base = "d5a808bc9acb778ed624d8f295befce1d0ab015e"
+branch = "claude/issue-228-a-lease-or-serving-line-names-its-key-fi"
+scope = ["src/tandem/deadlines.py", "src/tandem/leases.py"]
+opened_commit = "41e818de7dcad517a83c664c3259ad0692270988"
