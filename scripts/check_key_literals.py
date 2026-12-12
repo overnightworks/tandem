@@ -4,7 +4,7 @@ Every Redis key and channel tandem names is built in `tandem.keys` from that seg
 reach keys only through KEYS[].
 """
 
-# ruff: noqa: T201 - this program's one output owner prints the offences it finds
+# ruff: noqa: T201 - this program's one output owner prints what it judged and the offences it finds
 
 import ast
 import sys
@@ -26,16 +26,29 @@ def key_literal_lines(source_path: Path) -> list[int]:
     ]
 
 
+def judged_modules(source_directory: Path) -> list[Path]:
+    return [
+        source_path
+        for source_path in sorted(source_directory.rglob("*.py"))
+        if source_path != source_directory / KEYS_MODULE
+    ]
+
+
 def main(source_directory: Path = SOURCE_DIRECTORY) -> int:
+    modules = judged_modules(source_directory)
+    if not modules:
+        print(f"{source_directory}: judged no module", file=sys.stderr)
+        return 1
     offences = [
         f"{source_path}:{line}: key literal outside tandem.keys"
-        for source_path in sorted(source_directory.glob("*.py"))
-        if source_path.name != KEYS_MODULE
+        for source_path in modules
         for line in key_literal_lines(source_path)
     ]
     if offences:
         print("\n".join(offences), file=sys.stderr)
-    return 1 if offences else 0
+        return 1
+    print(f"judged {len(modules)} modules: no key literal stands outside tandem.keys")
+    return 0
 
 
 if __name__ == "__main__":
