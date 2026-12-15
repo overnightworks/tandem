@@ -345,13 +345,13 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "overnightworks-logline", specifier = ">=1.20.0,<2" },
-    { name = "redis", specifier = ">=5.3,!=8.0.1,!=8.1.*,<9" },
+    { name = "redis", specifier = ">=8.2,<9" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "deptry", specifier = "==0.25.1" },
-    { name = "fakeredis", extras = ["lua"], specifier = ">=2.35,<3" },
+    { name = "fakeredis", extras = ["lua"], specifier = ">=2.41,<3" },
     { name = "import-linter", specifier = ">=2.3,<3" },
     { name = "overnightworks-logline", git = "https://github.com/overnightworks/logline?tag=v1.20.0" },
     { name = "pyright", specifier = ">=1.1.414,<2" },

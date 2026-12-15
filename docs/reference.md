@@ -46,7 +46,7 @@ An async context manager that follows the channel for the host on a pub/sub conn
 - WAKE-15: After it, either ends the following: tandem writes one `wake_follow.failed` line and calls `on_failed(error)` once.
 - WAKE-16: An exception of `on_failed` is the host's own error and is raised out of the exit.
 - WAKE-17: Leaving the context cancels the following and closes the subscription.
-- WAKE-30: On redis-py 8.2 and later, waiting for the next event ends on no `socket_timeout` of the host's client, so a quiet channel keeps its subscription; below 8.0.1 the wait ends at the client's `socket_timeout`, re-subscribes and calls `on_resync`.
+- WAKE-30: Waiting for the next event ends on no `socket_timeout` of the host's client, so a quiet channel keeps its subscription.
 
 ### `Wake(address, traceparent=None)`
 
@@ -624,15 +624,9 @@ Twelve duties remain: one for the wake, two for deadlines, five for leases, thre
    The client is the host's own. After a restart it can still hold stale pooled connections, so the first
    command of that re-read fails with `ConnectionError` on a default `redis.asyncio` client. The client
    therefore carries a `Retry`, as in the quick start, with `retries >= 0` and `socket_timeout` and
-   `socket_connect_timeout` set so that every command, `publish` included, ends in a bounded time. On
-   redis-py 5.x the client also passes `retry_on_error` with `ConnectionError` and `TimeoutError`, or its
-   `Retry` replays nothing, a lost reply included; redis-py 8 retries those two without it. A failed `publish`
+   `socket_connect_timeout` set so that every command, `publish` included, ends in a bounded time. A failed `publish`
    leaves its delivery uncertain, so the host publishes the address again, which only causes a duplicate
-   wake, or has its readers re-read on a period. On redis-py below 8.0.1 a host that wants a quiet channel to
-   hold (WAKE-30) follows through a `WakeChannel` on a second client and publishes through the bounded one;
-   both `WakeChannel`s use the same `key_prefix` and so share the channel. The second client has no
-   `socket_timeout`, keeps its `Retry` with `retry_on_error` and its `socket_connect_timeout`, and turns on TCP
-   keepalive, which finds a dead peer but not a silent one (README's Limits).
+   wake, or has its readers re-read on a period.
 2. **Fence the effect of a claimed deadline with your own version, because only the host's store can refuse it.**
    A due key reaches a handler at least once and each key has at most one valid claim at a time, yet a
    handler that pauses past its claim runs beside the next worker after a takeover. The host checks and
