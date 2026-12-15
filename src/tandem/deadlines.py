@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import NoReturn, Protocol, cast
 
-from logline import StepTimer, unit_trace
+from logline import FailedRuns, StepTimer, unit_trace
 
 from tandem.client import Client
-from tandem.errors import Backoff, StoreError
-from tandem.keeping import FailedRuns, loop_time
+from tandem.errors import Backoff, StoreError, failure_reason
+from tandem.keeping import loop_time
 from tandem.keys import DeadlineKeys, deadline_keys
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_span, milliseconds
@@ -368,7 +368,7 @@ class _Serving:
                 store_error = _store_error_in(error)
                 if store_error is None:
                     raise
-                if self._failed_runs.fail(timer, store_error):
+                if self._failed_runs.fail(timer, failure_reason(store_error)):
                     tally.end(timer, self._lines)
                 return True
             except asyncio.CancelledError:

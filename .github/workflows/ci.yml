@@ -73,7 +73,7 @@ jobs:
 
       - name: Install the declared logline floor
         # runtime-install: the logline floor is a git tag that is on no index and in no lockfile, so it is installed by name.
-        run: uv pip install "overnightworks-logline @ git+https://github.com/overnightworks/logline@v1.17.0" # NOSONAR(S8541,S8544) logline is a git source on no index, so the floor installs by its tag
+        run: uv pip install "overnightworks-logline @ git+https://github.com/overnightworks/logline@v1.20.0" # NOSONAR(S8541,S8544) logline is a git source on no index, so the floor installs by its tag
 
       - name: Tests against a throwaway Redis
         run: scripts/run_redis_tests.sh tests -q -n auto
