@@ -345,7 +345,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "overnightworks-logline", specifier = ">=1.20.0,<2" },
-    { name = "redis", specifier = ">=5.3,!=8.0.1,!=8.1.*,<9" },
+    { name = "redis", specifier = ">=8.2,<9" },
 ]
 
 [package.metadata.requires-dev]

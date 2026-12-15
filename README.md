@@ -35,7 +35,6 @@ from datetime import timedelta
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import ExponentialBackoff
-from redis.exceptions import ConnectionError, TimeoutError
 
 from tandem import Deadlines, Due, Leases, Locks, Slots, StoreError, Wake, WakeChannel
 
@@ -43,7 +42,6 @@ from tandem import Deadlines, Due, Leases, Locks, Slots, StoreError, Wake, WakeC
 redis = Redis.from_url(
     "redis://redis:6379",
     retry=Retry(ExponentialBackoff(), 3),
-    retry_on_error=[ConnectionError, TimeoutError],
     socket_timeout=5,
     socket_connect_timeout=5,
 )
@@ -149,7 +147,7 @@ and the ruling is recorded in this section; the process is marketplace's
 - Delivery is at most once per subscription; the re-read at `on_resync` and the host's handling of a failed
   `publish` make its state converge.
 - A subscription that dies without closing, such as a half-open TCP connection, is noticed only when the
-  operating system reports it; tandem sends no heartbeat.
+  operating system reports it, as WAKE-30 states; tandem sends no heartbeat.
 - Deadlines, leases, lapses, claims and locks are as durable as the Redis behind them. A restart takes them
   all and the host reconciles; a lost lease or lock reads UNKNOWN, not GONE or free, for `lasts`, and a first
   `acquire` of an app with no epoch yet returns None for `lasts`. What this needs of Redis is stated in the
