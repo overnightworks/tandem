@@ -1,7 +1,7 @@
 """Keeping: what every structure that keeps something alive in the background shares.
 
 `Leases.kept` and `Locks.held` repeat an attempt until they are stopped (`repeat_until_stopped`)
-and write its failures through `FailedRuns`; the deadline serving loop uses only `FailedRuns`.
+and write its failures through logline's `FailedRuns`; the deadline serving loop uses it too.
 They leave through a shielded exit that outlives a cancelled caller
 (`finished_despite_cancellation`) and say whether the thing kept is alive (`Liveness`).
 Every line stays on its caller's logger: this module writes none.
@@ -12,7 +12,7 @@ import contextlib
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
 
-from logline import StepTimer
+from logline import FailedRuns, StepTimer
 
 from tandem.errors import StoreError, failure_reason
 
@@ -53,41 +53,6 @@ async def finished_despite_cancellation(
     cleanup.result()
 
 
-class FailedRuns:
-    """The failed runs just before now of one repeating background run, and the lines it owes.
-
-    logline's background-run row: a failing repeating run writes its first failure and its
-    recovery, with `failed_run_count`, and nothing in between. `kept`, `held` (through
-    `repeat_until_stopped`) and the deadline serving loop decide it here; wake's following loop
-    keeps its own.
-    """
-
-    def __init__(self) -> None:
-        self._count = 0
-
-    @property
-    def failing(self) -> bool:
-        return self._count > 0
-
-    def fail(self, timer: StepTimer, error: StoreError) -> bool:
-        """Count a failed run; True when it is the first of its run, and `timer` then says why."""
-        self._count += 1
-        if self._count > 1:
-            return False
-        timer.handled()
-        timer.fail(failure_reason(error))
-        return True
-
-    def recover(self, timer: StepTimer) -> bool:
-        """End the run of failures after a run that worked; True when one was failing, and
-        `timer` then counts it."""
-        if not self._count:
-            return False
-        timer.add(failed_run_count=self._count)
-        self._count = 0
-        return True
-
-
 async def paused_until_stopped(stopping: asyncio.Event, seconds: float) -> bool:
     """Wait `seconds` or until `stopping` is set; True when it is set."""
     with contextlib.suppress(TimeoutError):
@@ -113,7 +78,7 @@ async def repeat_until_stopped(
         try:
             carry_on = await attempt()
         except StoreError as error:
-            if failed_runs.fail(timer, error):
+            if failed_runs.fail(timer, failure_reason(error)):
                 timer.end()
             continue
         if failed_runs.recover(timer):

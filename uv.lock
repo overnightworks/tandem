@@ -312,8 +312,8 @@ wheels = [
 
 [[package]]
 name = "overnightworks-logline"
-version = "1.19.0"
-source = { git = "https://github.com/overnightworks/logline?tag=v1.19.0#1f30e98a4598d2154dae340b78185cf81ebd057f" }
+version = "1.20.0"
+source = { git = "https://github.com/overnightworks/logline?tag=v1.20.0#780f968e54d7036f55fc1988918056c81d9aaf86" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "structlog" },
@@ -344,7 +344,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "overnightworks-logline", specifier = ">=1.17.0,<2" },
+    { name = "overnightworks-logline", specifier = ">=1.20.0,<2" },
     { name = "redis", specifier = ">=5.3,!=8.0.1,!=8.1.*,<9" },
 ]
 
@@ -353,7 +353,7 @@ dev = [
     { name = "deptry", specifier = "==0.25.1" },
     { name = "fakeredis", extras = ["lua"], specifier = ">=2.35,<3" },
     { name = "import-linter", specifier = ">=2.3,<3" },
-    { name = "overnightworks-logline", git = "https://github.com/overnightworks/logline?tag=v1.19.0" },
+    { name = "overnightworks-logline", git = "https://github.com/overnightworks/logline?tag=v1.20.0" },
     { name = "pyright", specifier = ">=1.1.414,<2" },
     { name = "pytest", specifier = ">=8.3,<10" },
     { name = "pytest-asyncio", specifier = ">=1.3,<2" },
