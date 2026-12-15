@@ -1,8 +1,0 @@
-claim_id = "f9ea8493601f43e9b85e46b29b839e11"
-agent = "Claude 5c269ece-55cd-4d12-af1e-2c606fc04796"
-role = "builder"
-base = "8506b7a0adb9b18e239f23c2a700ae0c6ee29dcf"
-branch = "claude/issue-241-the-redis-py-floor-rises-to-8-2-once-son"
-scope = ["README.md", "docs/ARCHITECTURE.md", "docs/reference.md", "pyproject.toml", "tests/conftest.py", "tests/test_wake_resubscribe.py", "uv.lock"]
-opened_commit = "529849e37f57db903dd9d528ed1cbe5213d3635b"
-whole_reason = "One version floor: the range, the lock, the sentences and the tests that branch on it move together."
