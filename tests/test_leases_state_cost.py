@@ -47,7 +47,7 @@ async def test_a_read_over_many_holders_writes_and_reads_the_epoch_once(
     make_client: Callable[..., Redis],
     redis_url: str,
 ):
-    """Spec: LEASE-8."""
+    """Spec: LEASE-8, LEASE-10."""
     leases = new_leases(make_client(redis_url))
     holders = [f"pod-{number}" for number in range(HOLDERS)]
     for holder in holders:
