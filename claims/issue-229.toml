@@ -1,0 +1,7 @@
+claim_id = "e4f7d85ca4da458a90c529803bdc2f26"
+agent = "Claude 5c269ece-55cd-4d12-af1e-2c606fc04796"
+role = "builder"
+base = "da6ffe2be97cc1bd05d238523da192ce903350dd"
+branch = "claude/issue-229-each-hold-state-read-settles-the-epoch-o"
+scope = ["src/tandem/lua.py"]
+opened_commit = "2e6dec6a9000222569d1f22e4823f5c7f3570612"
