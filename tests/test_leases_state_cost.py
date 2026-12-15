@@ -30,7 +30,17 @@ async def commands_of_scripts_on(
         return names
 
 
-async def test_a_state_read_over_many_holders_writes_and_reads_the_epoch_once(
+async def read_state(leases: Leases, holders: list[str]) -> object:
+    return await leases.state(holders)
+
+
+async def read_roster(leases: Leases, holders: list[str]) -> object:
+    return await leases.live()
+
+
+@pytest.mark.parametrize("read", [read_state, read_roster], ids=["state", "roster"])
+async def test_a_read_over_many_holders_writes_and_reads_the_epoch_once(
+    read: Callable[[Leases, list[str]], Awaitable[object]],
     observer: Redis,
     new_leases: Callable[..., Leases],
     key_prefix: str,
@@ -40,8 +50,10 @@ async def test_a_state_read_over_many_holders_writes_and_reads_the_epoch_once(
     """Spec: LEASE-8."""
     leases = new_leases(make_client(redis_url))
     holders = [f"pod-{number}" for number in range(HOLDERS)]
+    for holder in holders:
+        await leases.renew(holder)
     epoch = lease_keys(key_prefix, "owner").epoch
 
-    commands = await commands_of_scripts_on(observer, epoch, lambda: leases.state(holders))
+    commands = await commands_of_scripts_on(observer, epoch, lambda: read(leases, holders))
 
     assert commands == ["SET", "GET"]
