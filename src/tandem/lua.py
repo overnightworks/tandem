@@ -20,9 +20,17 @@ end
 
 -- Creates the epoch, the Redis time of the first command after Redis lost its data, when it is
 -- absent. True once `lasts_ms` have passed since the epoch: an absent entry is then gone, not lost.
+-- The first call of a run for `epoch_key` writes and reads it; later calls of that run reuse the
+-- value they read, as `now_ms` reuses TIME.
+local run_epoch_ms = {}
 function tandem.epoch_settled(epoch_key, now_ms, lasts_ms)
-  redis.call('SET', epoch_key, now_ms, 'NX')
-  return now_ms - tonumber(redis.call('GET', epoch_key)) >= tonumber(lasts_ms)
+  local epoch_ms = run_epoch_ms[epoch_key]
+  if not epoch_ms then
+    redis.call('SET', epoch_key, now_ms, 'NX')
+    epoch_ms = tonumber(redis.call('GET', epoch_key))
+    run_epoch_ms[epoch_key] = epoch_ms
+  end
+  return now_ms - epoch_ms >= tonumber(lasts_ms)
 end
 
 -- Sets `key` to come due `due_in_ms` from now; a claim on it is invalidated. Returns the due ms.
