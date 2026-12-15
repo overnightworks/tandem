@@ -1,0 +1,7 @@
+claim_id = "8a94f96ad9e24753b16888dd6326ed8a"
+agent = "Claude 5c269ece-55cd-4d12-af1e-2c606fc04796"
+role = "builder"
+base = "be5979a29dcaea51b860617534b3c6aacce01166"
+branch = "claude/issue-245-tandem-takes-logline-v1-22-0-logline-tes"
+scope = ["pyproject.toml", "uv.lock"]
+opened_commit = "85f067f8f22d20d7bdf8ab88e8b7eaae3a310b3b"
