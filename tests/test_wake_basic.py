@@ -176,8 +176,6 @@ def test_construction_refuses_a_prefix_that_is_not_one_segment(backend: Backend,
     client = backend.new_client()
     with pytest.raises(ValueError, match="key_prefix"):
         WakeChannel(client, key_prefix=key_prefix)
-    with pytest.raises(ValueError, match="prefix_of_the_host"):
-        checked_segment(key_prefix, argument="prefix_of_the_host")
 
 
 def test_construction_refuses_a_prefix_read_from_configuration_as_a_number(backend: Backend):

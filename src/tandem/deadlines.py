@@ -237,19 +237,23 @@ class _DeadlineLines:
         return {"deadline_count": claimed, "failed_count": failed}
 
     def round_timer(self) -> StepTimer:
-        return StepTimer(
-            "deadline_round.ended", logger, deadline_kind=self._kind, **self.round_counts(0, 0)
-        )
+        return self._step("deadline_round.ended", **self.round_counts(0, 0))
 
     def handling_timer(self, _due: Due, /) -> StepTimer:
-        return StepTimer("deadline_handling.ended", logger, deadline_kind=self._kind)
+        return self._step("deadline_handling.ended")
 
     def handler_failed(self, _due: Due, error: Exception, /) -> None:
         logger.error(
             "deadline_handler.failed",
-            extra={"error_type": type(error).__name__, "deadline_kind": self._kind},
+            extra={"error_type": type(error).__name__, **self._fields()},
             exc_info=error,
         )
+
+    def _fields(self) -> dict[str, str]:
+        return {"deadline_kind": self._kind}
+
+    def _step(self, event: str, **fields: int) -> StepTimer:
+        return StepTimer(event, logger, **self._fields(), **fields)
 
 
 @dataclass

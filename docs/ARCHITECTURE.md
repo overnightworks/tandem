@@ -211,7 +211,7 @@ a value that can end a lease, or a slot's pool or token. Each round and each han
 in its own trace, shared with the host handler's lines. The [reference](reference.md#what-tandem-logs) lists
 the events; they are public.
 
-**Proof strategy.** The tests run every cell against a real Redis, and the cells of the plain flow also run
+**Proof strategy.** The tests run every cell against a real Redis, and the `backend` cells also run
 on fakeredis, the `following` cells also on the in-memory wake channel of `tandem.testing`; the lowest direct
 dependency floors run the same tests. An import contract keeps the `redis` adapter out of the core (`errors`,
 `keeping`, `keys`, `lua`, `spans`), and adapter-bound test modules carry the `integration` mark. Branch coverage is 100 %,
