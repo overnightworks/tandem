@@ -1,0 +1,8 @@
+claim_id = "910fac686d4243acbfc2060c120a4c0f"
+agent = "Claude 5c269ece-55cd-4d12-af1e-2c606fc04796"
+role = "builder"
+base = "da6ffe2be97cc1bd05d238523da192ce903350dd"
+branch = "claude/issue-236-tandem-takes-logline-v1-20-0-and-drops-i"
+scope = ["pyproject.toml", "src/tandem/deadlines.py", "src/tandem/keeping.py", "uv.lock"]
+opened_commit = "f08906cc018dd7ca9acef21f85a046d71b4ad173"
+whole_reason = "One dependency swap: the floor, the lock and the two modules that use FailedRuns move together."
