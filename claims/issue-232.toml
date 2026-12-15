@@ -1,8 +1,0 @@
-claim_id = "2a82d1cc6ac84c129353fc491a36b5fe"
-agent = "Claude 5c269ece-55cd-4d12-af1e-2c606fc04796"
-role = "builder"
-base = "da6ffe2be97cc1bd05d238523da192ce903350dd"
-branch = "claude/issue-232-the-reference-and-architecture-say-by-op"
-scope = ["docs/ARCHITECTURE.md", "docs/reference.md", "src/tandem/deadlines.py", "tests/test_keys.py", "tests/test_script_run.py", "tests/test_spans.py", "tests/test_wake_basic.py"]
-opened_commit = "d0faa6793265f1be3ca0b35955351bd699288227"
-whole_reason = "A bundle of three small slices of one audit (#231), each too small for a lane of its own."
