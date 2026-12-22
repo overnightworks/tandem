@@ -336,12 +336,13 @@ def _assert_lost_once_and_nothing_released(log_lines: LogStream, generation: str
 
 
 @pytest.mark.parametrize(
-    "every",
-    [EVERY, _NEAR_LASTS],
+    ("every", "fewest_lines"),
+    [(EVERY, 1), (_NEAR_LASTS, 0)],  # a cut-off attempt writes no line
     ids=["many-attempts-before-the-deadline", "pausing-at-the-deadline"],
 )
 async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_the_deadline(
     every: timedelta,
+    fewest_lines: int,
     store_failure: StoreFailure,
     new_locks: Callable[..., Locks],
     log_lines: LogStream,
@@ -358,7 +359,8 @@ async def test_a_run_of_failed_extensions_longer_than_lasts_loses_the_lock_at_th
     assert [(line["level"], line["outcome"]) for line in failures] == [
         ("warning", Outcome.FAILED)
     ] * len(failures)
-    assert len(failures) == min(1, await store_failure.failures())  # the first failure, no recovery
+    # only the first failure, and no recovery
+    assert fewest_lines <= len(failures) <= min(1, await store_failure.failures())
     _assert_lost_once_and_nothing_released(log_lines, generation)
 
 
