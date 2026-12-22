@@ -1,7 +1,0 @@
-claim_id = "210988e9fcfa48c1b84df60bcbd5dbb3"
-agent = "Claude 5420ecfb-178f-47b5-a544-0088361a028e"
-role = "builder"
-base = "8e47c2494aad72736aaa45b47cc15e025f4cb8bf"
-branch = "claude/issue-252-run-out-test-race"
-scope = ["tests/test_locks_held.py"]
-opened_commit = "6bef5d9432fd072890a18dce6ae92dc69e1fac32"
