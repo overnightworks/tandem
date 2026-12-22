@@ -312,8 +312,8 @@ wheels = [
 
 [[package]]
 name = "overnightworks-logline"
-version = "1.22.0"
-source = { git = "https://github.com/overnightworks/logline?tag=v1.22.0#b13ab82f197729e1f1dc74ef1d2215f0420f4cbb" }
+version = "1.23.0"
+source = { git = "https://github.com/overnightworks/logline?tag=v1.23.0#9be360ba9e0074508f59e3f62e38fec39675f620" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "structlog" },
@@ -353,7 +353,7 @@ dev = [
     { name = "deptry", specifier = "==0.25.1" },
     { name = "fakeredis", extras = ["lua"], specifier = ">=2.41,<3" },
     { name = "import-linter", specifier = ">=2.3,<3" },
-    { name = "overnightworks-logline", git = "https://github.com/overnightworks/logline?tag=v1.22.0" },
+    { name = "overnightworks-logline", git = "https://github.com/overnightworks/logline?tag=v1.23.0" },
     { name = "pyright", specifier = ">=1.1.414,<2" },
     { name = "pytest", specifier = ">=8.3,<10" },
     { name = "pytest-asyncio", specifier = ">=1.3,<2" },
