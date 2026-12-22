@@ -34,6 +34,10 @@ class KeepingEntry(ABC):
     logger: str
     event: str  # the line of a failed run's first failure and its recovery
     identity: dict[str, str]  # the fields every such line carries
+    lasts: timedelta  # of the hold a block keeps
+    every: timedelta = EVERY  # between its renewals or extensions
+    exit_event: str  # the step of the call the exit makes
+    exit_failed_event: str  # its failure, when a cancellation reaches the exit
 
     @abstractmethod
     def keeping(self, client: Client) -> contextlib.AbstractAsyncContextManager[None]:
@@ -60,7 +64,10 @@ class KeepingEntry(ABC):
 class KeptEntry(KeepingEntry):
     logger = "tandem.leases"
     event = "lease_keeping.ended"
+    exit_event = "lease_end.ended"
+    exit_failed_event = "lease_end.failed"
     identity = {"lease_family": LEASE_FAMILY, "holder_id": HOLDER}
+    lasts = LASTS
 
     def __init__(
         self, key_prefix: str, observer: Redis, new_leases: Callable[..., Leases], reader: Client
@@ -74,14 +81,14 @@ class KeptEntry(KeepingEntry):
         self._hold: Hold | None = None
 
     def _leases_of(self, client: Client) -> Leases:
-        return self._new_leases(client, family=LEASE_FAMILY, lasts=LASTS)
+        return self._new_leases(client, family=LEASE_FAMILY, lasts=self.lasts)
 
     @contextlib.asynccontextmanager
     async def keeping(self, client: Client) -> AsyncGenerator[None]:
         if client not in self._leases:
             self._leases[client] = self._leases_of(client)
         leases = self._leases[client]
-        async with leases.kept(HOLDER, every=EVERY) as hold:
+        async with leases.kept(HOLDER, every=self.every) as hold:
             self._entered, self._hold = hold.generation, hold
             yield
 
@@ -102,7 +109,10 @@ class KeptEntry(KeepingEntry):
 class HeldEntry(KeepingEntry):
     logger = "tandem.locks"
     event = "lock_keeping.ended"
+    exit_event = "lock_release.ended"
+    exit_failed_event = "lock_release.failed"
     identity = {"lock_family": lock_support.FAMILY}
+    lasts = RIDE_OUT_LASTS
 
     def __init__(
         self, key_prefix: str, observer: Redis, new_locks: Callable[..., Locks], reader: Client
@@ -117,7 +127,7 @@ class HeldEntry(KeepingEntry):
     @contextlib.asynccontextmanager
     async def keeping(self, client: Client) -> AsyncGenerator[None]:
         if client not in self._locks:
-            self._locks[client] = self._new_locks(client, lasts=RIDE_OUT_LASTS)
+            self._locks[client] = self._new_locks(client, lasts=self.lasts)
         locks = self._locks[client]
 
         async def acquired() -> bool:
@@ -126,7 +136,7 @@ class HeldEntry(KeepingEntry):
             return generation is not None
 
         await until(acquired)  # a block that ended in a failed run leaves its lock until it lapses
-        async with locks.held(LOCK_NAME, self._generation, every=EVERY):
+        async with locks.held(LOCK_NAME, self._generation, every=self.every):
             yield
 
     def secrets(self) -> list[str]:

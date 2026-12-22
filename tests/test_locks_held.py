@@ -17,7 +17,6 @@ from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LAST
 from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
-from tests.support.redis_client import typed_redis
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import BOUND_SECONDS, elapsed, until, within
 
@@ -418,8 +417,13 @@ async def test_an_extension_that_stalls_is_cut_off_at_the_deadline_and_the_lock_
     _assert_lost_once_and_nothing_released(log_lines, generation)
 
 
+@pytest.mark.parametrize("raises", [False, True], ids=["returns", "raises-its-own-exception"])
 async def test_the_exit_waiting_on_an_extension_that_stalls_returns_at_the_deadline(
-    proxy: TcpProxy, proxied_client: Redis, new_locks: Callable[..., Locks], log_lines: LogStream
+    raises: bool,
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    new_locks: Callable[..., Locks],
+    log_lines: LogStream,
 ):
     """Spec: LOCK-16, LOCK-17, LOG-34."""
     locks = new_locks(proxied_client, lasts=LASTS)
@@ -430,9 +434,12 @@ async def test_the_exit_waiting_on_an_extension_that_stalls_returns_at_the_deadl
     async def block() -> None:
         async with locks.held(LOCK_NAME, generation, every=EVERY):
             await _extension_in_flight(proxy)
+            if raises:
+                raise ValueError("its own")
 
-    await within(block())
+    (ending,) = await within(asyncio.gather(block(), return_exceptions=True))
 
+    assert isinstance(ending, ValueError) if raises else ending is None
     assert loop.time() - entered_at >= LASTS.total_seconds()
     _assert_lost_once_and_nothing_released(log_lines, generation)
 
@@ -517,16 +524,16 @@ async def test_the_exit_waits_for_an_extension_in_flight_before_it_releases(
 
 
 async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_release_logs_it_once(
-    proxied_refusal: StoreFailure, new_locks: Callable[..., Locks], log_lines: LogStream
+    proxied_store_failure: StoreFailure, new_locks: Callable[..., Locks], log_lines: LogStream
 ):
-    """Spec: LOCK-17, LOG-35."""
-    locks = new_locks(proxied_refusal.client, lasts=RIDE_OUT_LASTS)
+    """Spec: LOCK-23, LOG-35, LOG-40, LOG-41, LOG-42."""
+    locks = new_locks(proxied_store_failure.client, lasts=RIDE_OUT_LASTS)
     generation = await _acquired(locks)
     cancelled_itself = asyncio.Event()
 
     async def block() -> None:
         async with locks.held(LOCK_NAME, generation, every=EVERY):
-            await _extension_in_flight(proxied_refusal.proxy)
+            await _extension_in_flight(proxied_store_failure.proxy)
             task = asyncio.current_task()
             assert task is not None
             task.cancel()  # lands at the exit's first await, which waits for the extension
@@ -534,15 +541,21 @@ async def test_a_cancellation_in_the_first_exit_phase_that_hides_a_failed_releas
 
     task = asyncio.create_task(block())
     await within(cancelled_itself.wait())
-    await proxied_refusal.begin()
-    proxied_refusal.proxy.restore()
+    await proxied_store_failure.begin_at_the_stall()
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
     (failure,) = log_lines.events("lock_release.failed", logger=_LOGGER)
     assert failure["error_type"] == StoreError.__name__
+    assert failure["reason"] == proxied_store_failure.reason
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == [failure]
+    (release,) = log_lines.events("lock_release.ended", logger=_LOGGER)
+    assert (release["level"], release["outcome"], release["reason"]) == (
+        "warning",
+        Outcome.FAILED,
+        proxied_store_failure.reason,
+    )
 
 
 async def test_the_release_line_is_written_in_the_trace_that_entered_held(
@@ -590,12 +603,12 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
 )
 async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release_ends(
     release_fails: bool,
-    proxied_refusal: StoreFailure,
+    proxied_store_failure: StoreFailure,
     new_locks: Callable[..., Locks],
     log_lines: LogStream,
 ):
-    """Spec: LOCK-17, LOG-35."""
-    locks = new_locks(proxied_refusal.client, lasts=LONG_LASTS)
+    """Spec: LOCK-17, LOCK-23, LOG-35, LOG-40."""
+    locks = new_locks(proxied_store_failure.client, lasts=LONG_LASTS)
     generation = await _acquired(locks)
     inside = asyncio.Event()
 
@@ -606,18 +619,21 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
 
     task = asyncio.create_task(block())
     await within(inside.wait())
-    proxied_refusal.proxy.stall()
+    proxied_store_failure.proxy.stall()
     task.cancel()
-    await proxied_refusal.proxy.requests_stalled()
+    await proxied_store_failure.proxy.requests_stalled()
     task.cancel()  # the exit is cancelled again, while it waits for its release
     if release_fails:
-        await proxied_refusal.begin()
-    proxied_refusal.proxy.restore()
+        await proxied_store_failure.begin_at_the_stall()
+    else:
+        proxied_store_failure.proxy.restore()
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
     failures = log_lines.events("lock_release.failed", logger=_LOGGER)
-    assert len(failures) == (1 if release_fails else 0)
+    assert [line["reason"] for line in failures] == (
+        [proxied_store_failure.reason] if release_fails else []
+    )
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == failures
     if not release_fails:
@@ -629,52 +645,54 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
 )
 async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_release(
     release_fails: bool,
-    url_denying: Callable[[str], Awaitable[str]],
-    make_client: Callable[..., Redis],
+    store_failure: StoreFailure,
     new_locks: Callable[..., Locks],
-    observer: Redis,
-    key_prefix: str,
     log_lines: LogStream,
 ):
-    """Spec: LOCK-17, LOG-5, LOG-36."""
-    locks = new_locks(make_client(await url_denying("flushall")), lasts=LASTS)
+    """Spec: LOCK-17, LOG-5, LOG-40, LOG-41."""
+    locks = new_locks(store_failure.client, lasts=RIDE_OUT_LASTS)
     generation = await _acquired(locks)
 
-    async def hold_then_exit() -> None:
-        async with locks.held(LOCK_NAME, generation, every=EVERY):
-            if release_fails:
-                await typed_redis(observer).acl_setuser(
-                    key_prefix, enabled=True, commands=["-evalsha"]
-                )
-
-    if release_fails:
-        with pytest.raises(StoreError):
-            await hold_then_exit()
-    else:
-        await hold_then_exit()
+    async with locks.held(LOCK_NAME, generation, every=EVERY):
+        if release_fails:
+            await store_failure.begin()
 
     (line,) = log_lines.events("lock_release.ended", logger=_LOGGER)
     assert line["level"] == ("error" if release_fails else "info")
     assert line["outcome"] == (Outcome.FAILED if release_fails else Outcome.OK)
     assert line.get("error_type") == (StoreError.__name__ if release_fails else None)
+    assert line.get("reason") == (store_failure.reason if release_fails else None)
     assert line["lock_family"] == FAMILY
     assert not log_lines.events("lock_release.failed", logger=_LOGGER)
 
 
-async def test_cancel_mode_exited_in_another_task_raises_runtime_error_after_the_lock_is_released(
-    pod: Locks,
+@pytest.mark.parametrize(
+    "release_fails", [False, True], ids=["the-release-succeeds", "the-release-fails"]
+)
+async def test_cancel_mode_exited_in_another_task_raises_runtime_error_once_it_tried_the_release(
+    release_fails: bool,
+    store_failure: StoreFailure,
+    new_locks: Callable[..., Locks],
+    log_lines: LogStream,
 ):
-    """Spec: LOCK-21, LOCK-17."""
-    generation = await _acquired(pod)
+    """Spec: LOCK-21, LOCK-24, LOG-40, LOG-41."""
+    locks = new_locks(store_failure.client, lasts=RIDE_OUT_LASTS)
+    generation = await _acquired(locks)
     stack = AsyncExitStack()
-    await stack.enter_async_context(pod.held(LOCK_NAME, generation, every=EVERY))
+    await stack.enter_async_context(locks.held(LOCK_NAME, generation, every=EVERY))
+    if release_fails:
+        await store_failure.begin()
 
     exit_task = asyncio.create_task(stack.aclose())
 
     with pytest.raises(RuntimeError):
         await exit_task
 
-    assert (await pod.state(LOCK_NAME)).liveness is Liveness.GONE
+    (line,) = log_lines.events("lock_release.ended", logger=_LOGGER)
+    errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
+    assert errors == ([line] if release_fails else [])
+    if not release_fails:
+        assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
 async def test_cancel_mode_exited_in_another_task_withdraws_the_cancels_the_keeper_delivered(

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 from redis.asyncio import Redis
+from redis.credentials import CredentialProvider
 
 from tandem.errors import FailureReason
 from tests.support.proxy import TcpProxy
@@ -33,6 +34,13 @@ class StoreFailure:
             await typed_redis(self.observer).acl_setuser(
                 self.user, enabled=True, commands=["-evalsha"]
             )
+
+    async def begin_at_the_stall(self) -> None:
+        """Begin the failure and let it meet what the proxy holds stalled: the cut of an outage
+        drops it, a refusal needs it delivered."""
+        await self.begin()
+        if self.reason is FailureReason.REFUSED:
+            self.proxy.restore()
 
     async def end(self) -> None:
         if self.reason is FailureReason.OUTAGE:
@@ -73,3 +81,20 @@ class StoreFailure:
         and object into one with a `count`."""
         entries = await typed_redis(self.observer).acl_log(count=ACL_LOG_ENTRIES)
         return sum(cast(int, entry["count"]) for entry in entries if entry["username"] == self.user)
+
+
+class SecretSourceDown(Exception):
+    """What a host's own credential provider raises; redis-py passes it on as it is."""
+
+
+class SecretSource(CredentialProvider):
+    """A host's credential provider whose secret source a test takes down: a failure of a call that
+    is no `StoreError`, met at the next connection the client opens."""
+
+    def __init__(self) -> None:
+        self.down = False
+
+    def get_credentials(self) -> tuple[str, str]:
+        if self.down:
+            raise SecretSourceDown
+        return "default", "any: the user has no password"

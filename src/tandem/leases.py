@@ -18,7 +18,14 @@ from tandem.deadlines import (
     Due,
     serve_queue,
 )
-from tandem.keeping import Liveness, finished_despite_cancellation, repeat_until_stopped
+from tandem.errors import StoreError
+from tandem.keeping import (
+    Liveness,
+    failure_fields,
+    finished_despite_cancellation,
+    reason_named,
+    repeat_until_stopped,
+)
 from tandem.keys import DeadlineKeys, LeaseKeys, lapse_keys, lease_keys
 from tandem.script import ScriptFamily, fresh_token
 from tandem.spans import checked_every, checked_span, milliseconds
@@ -328,7 +335,9 @@ class Leases:
         A later failed renewal, an outage or a refusal, is retried after `every` and never ends the
         block; the first failure of a run is logged as a warning and the renewal that ends the run
         at info, with `failed_run_count`. At exit an in-flight renewal completes, then the current
-        generation ends, even when the exit is cancelled; the cancellation then propagates.
+        generation ends, even when the exit is cancelled; the cancellation then propagates. A
+        `StoreError` of that end is logged and not raised, so the block ends as it ended, and a
+        lease the end did not reach runs out by itself.
         """
         return self._kept(holder, checked_every(every, self._lasts))
 
@@ -342,11 +351,12 @@ class Leases:
         try:
             yield hold
         finally:
-            async with _lease_step("lease_end.ended", self._family, holder):
-                await finished_despite_cancellation(
-                    asyncio.create_task(self._finish(stopping, renewer, holder, hold)),
-                    functools.partial(self._log_end_failed, holder),
-                )
+            with contextlib.suppress(StoreError):
+                async with reason_named(_lease_step("lease_end.ended", self._family, holder)):
+                    await finished_despite_cancellation(
+                        asyncio.create_task(self._finish(stopping, renewer, holder, hold)),
+                        functools.partial(self._log_end_failed, holder),
+                    )
 
     async def _finish(
         self, stopping: asyncio.Event, renewer: asyncio.Task[None], holder: str, hold: Hold
@@ -358,7 +368,7 @@ class Leases:
     def _log_end_failed(self, holder: str, failure: BaseException) -> None:
         logger.error(
             "lease_end.failed",
-            extra={"error_type": type(failure).__name__, **_lease_fields(self._family, holder)},
+            extra={**failure_fields(failure), **_lease_fields(self._family, holder)},
         )
 
     async def _renew_until(

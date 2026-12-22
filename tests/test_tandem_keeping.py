@@ -1,5 +1,7 @@
-"""What `Leases.kept` and `Locks.held` share through `repeat_until_stopped`, proved over both."""
+"""What `Leases.kept` and `Locks.held` share, the repeated attempt and the failed exit, proved over
+both."""
 
+import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 
@@ -9,9 +11,9 @@ from logline.testing import LogLine, LogStream
 from redis.asyncio import Redis
 
 from tandem import Leases, Locks, StoreError
-from tests.support.keeping import HeldEntry, KeepingEntry, KeptEntry
+from tests.support.keeping import LONG_EVERY, LONG_LASTS, HeldEntry, KeepingEntry, KeptEntry
 from tests.support.log_fields import field
-from tests.support.store_failures import StoreFailure
+from tests.support.store_failures import SecretSource, SecretSourceDown, StoreFailure
 from tests.support.waiting import within
 
 pytestmark = pytest.mark.integration
@@ -92,8 +94,7 @@ async def test_a_run_of_failed_attempts_counts_per_block_after_a_block_that_ende
     await first_block.enter_async_context(entry.keeping(store_failure.client))
     await store_failure.begin()
     await within(log_lines.await_for(entry.event, logger=entry.logger))
-    with pytest.raises(StoreError):  # the exit cannot reach the failing store
-        await first_block.aclose()
+    await first_block.aclose()  # the exit cannot reach the failing store
     await store_failure.end()
 
     async with entry.keeping(store_failure.client):
@@ -105,3 +106,132 @@ async def test_a_run_of_failed_attempts_counts_per_block_after_a_block_that_ende
     lines = log_lines.events(entry.event, logger=entry.logger)
     assert [line["level"] for line in lines] == ["warning", "warning", "info"]
     await store_failure.assert_counted_by(field(lines[-1], "failed_run_count", int))
+
+
+def _assert_one_failed_exit_line(
+    entry: KeepingEntry, store_failure: StoreFailure, log_lines: LogStream
+) -> None:
+    errors = [line for line in log_lines.of_logger(entry.logger) if line["level"] == "error"]
+    (line,) = log_lines.events(entry.exit_event, logger=entry.logger)
+    assert errors == [line]
+    assert (line["outcome"], line["error_type"], line["reason"]) == (
+        Outcome.FAILED,
+        StoreError.__name__,
+        store_failure.reason,
+    )
+    assert entry.identity.items() <= line.items()
+    assert not log_lines.events(entry.exit_failed_event, logger=entry.logger)
+
+
+@pytest.mark.parametrize(
+    "own_error",
+    [None, ValueError("its own"), StoreError("its own")],
+    ids=["returns", "raises-its-own-exception", "raises-its-own-store-error"],
+)
+async def test_a_failed_exit_raises_nothing_and_leaves_the_block_to_end_as_it_ended(
+    own_error: Exception | None,
+    entry: KeepingEntry,
+    store_failure: StoreFailure,
+    log_lines: LogStream,
+):
+    """Spec: LEASE-15, LEASE-27, LOCK-17, LOCK-24, LOG-40."""
+
+    async def block() -> None:
+        async with entry.keeping(store_failure.client):
+            await store_failure.begin()
+            if own_error is not None:
+                raise own_error
+
+    if own_error is None:
+        await block()
+    else:
+        with pytest.raises(type(own_error)) as raised:
+            await block()
+        assert raised.value is own_error
+
+    _assert_one_failed_exit_line(entry, store_failure, log_lines)
+
+
+@pytest.mark.parametrize("timed_out", [False, True], ids=["cancelled", "timed-out"])
+async def test_a_failed_exit_keeps_the_cancellation_that_ended_the_block(
+    timed_out: bool,
+    entry: KeepingEntry,
+    store_failure: StoreFailure,
+    log_lines: LogStream,
+):
+    """Spec: LEASE-27, LOCK-24, LOG-39, LOG-40, LOG-41."""
+    inside = asyncio.Event()
+
+    async def block() -> None:
+        async with asyncio.timeout(None) as deadline:
+            async with entry.keeping(store_failure.client):
+                await store_failure.begin()
+                if timed_out:
+                    deadline.reschedule(asyncio.get_running_loop().time())
+                inside.set()
+                await asyncio.Event().wait()
+
+    task = asyncio.create_task(block())
+    await within(inside.wait())
+    if not timed_out:
+        task.cancel()
+    (ending,) = await asyncio.gather(task, return_exceptions=True)
+
+    assert isinstance(ending, TimeoutError if timed_out else asyncio.CancelledError)
+    assert task.cancelled() is not timed_out
+    _assert_one_failed_exit_line(entry, store_failure, log_lines)
+
+
+async def test_an_attempt_in_flight_at_the_exit_fails_and_then_the_exit_with_a_line_of_each(
+    entry: KeepingEntry, proxied_store_failure: StoreFailure, log_lines: LogStream
+):
+    """Spec: LEASE-15, LOCK-17, LOG-8, LOG-33, LOG-40."""
+    proxy = proxied_store_failure.proxy
+    block_ended = asyncio.Event()
+
+    async def block() -> None:
+        async with entry.keeping(proxied_store_failure.client):
+            proxy.stall()
+            await proxy.requests_stalled()  # a renewal or an extension is in flight
+            block_ended.set()
+
+    task = asyncio.create_task(block())
+    await within(block_ended.wait())
+    await proxied_store_failure.begin_at_the_stall()
+    await task
+
+    (warning,) = log_lines.events(entry.event, logger=entry.logger)
+    assert warning["level"] == "warning"
+    _assert_one_failed_exit_line(entry, proxied_store_failure, log_lines)
+
+
+@pytest.mark.parametrize("cancelled", [False, True], ids=["uncancelled", "cancelled"])
+async def test_an_exit_call_that_fails_with_no_store_error_is_not_held_back(
+    cancelled: bool,
+    entry: KeepingEntry,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogStream,
+):
+    """Spec: LEASE-27, LOCK-24, LOG-9, LOG-35."""
+    secrets = SecretSource()
+    client = make_client(redis_url, credential_provider=secrets)
+    entry.lasts, entry.every = LONG_LASTS, LONG_EVERY  # no renewal or extension meets the failure
+
+    async def block() -> None:
+        async with entry.keeping(client):
+            await client.connection_pool.disconnect()
+            secrets.down = True
+            if cancelled:
+                task = asyncio.current_task()
+                assert task is not None
+                task.cancel()  # lands at the exit's first await
+
+    (ending,) = await asyncio.gather(block(), return_exceptions=True)
+
+    assert isinstance(ending, asyncio.CancelledError if cancelled else SecretSourceDown)
+    event = entry.exit_failed_event if cancelled else entry.exit_event
+    (line,) = [line for line in log_lines.of_logger(entry.logger) if line["level"] == "error"]
+    assert log_lines.events(event, logger=entry.logger) == [line]
+    assert line["error_type"] == SecretSourceDown.__name__
+    assert "reason" not in line

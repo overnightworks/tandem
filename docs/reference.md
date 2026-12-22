@@ -199,7 +199,8 @@ Decided by the head.
 - LEASE-12: It yields a `Hold` whose `generation` follows each renewal, so a holder that lapsed and started again shows the new one.
 - LEASE-13: `every` is a positive `timedelta` below `lasts`, or it raises `ValueError` naming `every`.
 - LEASE-14: A `StoreError` of the first renewal raises out of the entry; a failed later renewal is retried and never ends the block; a run of failed renewals, counted per `kept` block, is logged once, and its recovery too (LOG-8).
-- LEASE-15: At exit an in-flight renewal completes, then the current generation is ended, shielded from cancellation.
+- LEASE-15: At exit an in-flight renewal completes, then the current generation is ended, shielded from cancellation. A `StoreError` of that end is logged and not raised.
+- LEASE-27: A failed end never replaces how the block ended: its own exception or cancellation propagates, and a lease the end did not reach runs out by itself.
 
 ### `await leases.serve_lapses(handle, *, every)`
 
@@ -260,7 +261,9 @@ Decided by the head.
 - LOCK-14: A False from the first extension raises `LockLost` and a `StoreError` raises out of the entry; the block does not run and nothing is released, so a generation that a raised entry leaves runs out after `lasts` (LOCK-7).
 - LOCK-15: A failed later extension, an outage or a refusal, is retried after `every`; the block ends only at the run-out, `lasts` after the start of the last success (LOCK-16). A failed run is logged once, with its recovery (LOG-33).
 - LOCK-16: The loss is the first later extension that returns False or the run-out, whichever comes first (LOG-34): extending stops and the exit releases nothing.
-- LOCK-17: At exit an extension in flight completes, or is cut off at the run-out, which is then the loss; the lock is released unless lost, shielded from cancellation: a cancellation during either step is held until both end, then propagates.
+- LOCK-17: At exit an extension in flight completes, or is cut off at the run-out, which is then the loss; the lock is released unless lost, and a `StoreError` of that release is not raised.
+- LOCK-23: That wait and that release are shielded from cancellation: a cancellation during either step is held until both end, then propagates.
+- LOCK-24: A failed release never replaces how the block ended: its own exception or cancellation, `LockLost` and LOCK-21's `RuntimeError` propagate, and a lock it did not reach runs out by itself.
 - LOCK-18: With `cancel_on_loss`, a loss cancels the task that entered the block, again every `every` until the block ends, because a cancel scope inside the block can absorb one.
 - LOCK-19: The exit withdraws each cancel it delivered and, when they ended the block, raises `LockLost` instead of `CancelledError`, as `asyncio.timeout` raises `TimeoutError`.
 - LOCK-20: A block that ended before a loss's cancel ended it exits as it ended, and the host's own cancellation still propagates.
@@ -577,10 +580,10 @@ Decided by the head.
 | ID | Event | Logger | Level | Fields |
 |---|---|---|---|---|
 | LOG-4 | `lease_state_read.ended`, `lease_roster_read.ended` | `tandem.leases` | info; error when it failed | `outcome`, `duration_ms`, `lease_family`; `error_type` when failed |
-| LOG-5 | `lock_acquisition.ended`, `lock_extension.ended`, `lock_release.ended`, `lock_state_read.ended` | `tandem.locks` | info; error when it failed; `lock_release.ended` at the exit of `held` is a warning when a cancellation before the release hides a failed release and no cancellation reaches the release itself (LOG-36) | `outcome`, `duration_ms`, `lock_family`; `error_type` when failed |
+| LOG-5 | `lock_acquisition.ended`, `lock_extension.ended`, `lock_release.ended`, `lock_state_read.ended` | `tandem.locks` | info; error when it failed; a warning as LOG-42 says | `outcome`, `duration_ms`, `lock_family`; `error_type` when failed; `reason` as LOG-40 says |
 | LOG-6 | `slot_take.ended`, `slot_release.ended` | `tandem.slots` | info; error when it failed | `outcome`, `duration_ms`, `slot_family`; `error_type` when failed. A None or False answer is `ok`; no line carries a pool or a token |
 | LOG-8 | `lease_keeping.ended`, a background run of renewals of `kept` that fails: its first failed renewal, then the first renewal that succeeds after the run | `tandem.leases` | warning for the first failure, info for the recovery | `outcome`, `duration_ms`, `lease_family`, `holder_id`; `reason` (`outage` or `refused`) when failed; `failed_run_count` at the recovery, which counts the run; the run is per `kept` block |
-| LOG-9 | `lease_end.failed`, the end at the exit of `kept` failed after a cancellation | `tandem.leases` | error | `error_type`, `lease_family`, `holder_id` |
+| LOG-9 | `lease_end.failed`, the end at the exit of `kept` failed after a cancellation | `tandem.leases` | error | `error_type`, `lease_family`, `holder_id`; `reason` (`outage` or `refused`) when the failure is a `StoreError` |
 | LOG-10 | `lapse_handling.ended`, one `handle` of `serve_lapses` | `tandem.leases` | info; warning when its claim was not kept; error when it failed | `outcome`, `duration_ms`, `lease_family`, `holder_id`; `error_type` when failed; `claim_kept` (false) when the claim was lost or may have run out before `handle` ended, so another worker may handle it too |
 | LOG-14 | `wake_subscription.lost`, once per outage; its further attempts | `tandem.wake` | warning; debug | `reason` (`outage`), `error_type`, `failed_attempt_count` |
 | LOG-15 | `wake_subscription.confirmed`, each `on_resync` call | `tandem.wake` | info | `failed_attempt_count` |
@@ -592,18 +595,20 @@ Decided by the head.
 | LOG-30 | `deadline_handler.failed`, a `handle` that raised without a `StoreError` in its failure | `tandem.deadlines` | error, with the traceback | `error_type`, `deadline_kind` |
 | LOG-33 | `lock_keeping.ended`, a background run of extensions of `held` that fails: its first failed extension, then the first extension that succeeds after the run | `tandem.locks` | warning for the first failure, info for the recovery | `outcome`, `duration_ms`, `lock_family`; `reason` (`outage` or `refused`) when failed; `failed_run_count` at the recovery, which counts the run; the run is per `held` block |
 | LOG-34 | `lock.lost`, the first extension of `held` after its entry that returned False, or the run-out of its extensions (LOCK-15) | `tandem.locks` | warning | `lock_family` |
-| LOG-35 | `lock_release.failed`, the release at the exit of `held` failed after a cancellation | `tandem.locks` | error | `error_type`, `lock_family` |
+| LOG-35 | `lock_release.failed`, the release at the exit of `held` failed after a cancellation | `tandem.locks` | error | `error_type`, `lock_family`; `reason` (`outage` or `refused`) when the failure is a `StoreError` |
 
 - LOG-19: A `kept` writes `lease_renewal.ended` for its first renewal only: its
-  background renewals write `lease_keeping.ended` only for the first failure of a run and its recovery, and its
-  end at the exit writes `lease_end.ended` like a direct `end`; when a cancellation hides a failed end,
-  `lease_end.failed` is its one error line.
+  background renewals write `lease_keeping.ended` only for the first failure of a run and its recovery.
+- LOG-39: The end at the exit of `kept` writes `lease_end.ended` like a direct `end`; when a cancellation hides a
+  failed end, `lease_end.failed` is its one error line.
 - LOG-36: A `held` writes `lock_extension.ended` for its entry only: its background extensions write
-  `lock_keeping.ended` only for the first failure of a run and its recovery, and `lock.lost` for a loss, and its
-  exit writes `lock_release.ended` like a direct `release`, except after a loss; `lock_release.failed` is its one
-  error line when a cancellation hides a failed release; that exit's `lock_release.ended` is then a warning, not the
-  info of LOG-5, only when the cancellation came before the release and the release ran uncancelled; a cancellation
-  during the release leaves `lock_release.ended` at info with outcome `cancelled`.
+  `lock_keeping.ended` only for the first failure of a run and its recovery, and `lock.lost` for a loss.
+- LOG-41: The exit of `held` writes `lock_release.ended` like a direct `release`, except after a loss; when a
+  cancellation hides a failed release, `lock_release.failed` is its one error line.
+- LOG-42: That exit's `lock_release.ended` is a warning only when a cancellation before the release hides its failure;
+  one during the release leaves the line at info with outcome `cancelled`.
+- LOG-40: A cancellation that ended the block before the exit hides nothing. A failed exit's one error line carries
+  `reason` (`outage` or `refused`) for a `StoreError`, as does the warning of LOG-42.
 - LOG-38: A run of failed extensions of `held` that ends in a run-out writes no recovery line (LOG-33).
 - LOG-20: A refusal that reaches the host as `StoreError` out of the entry of `following` writes no line:
   the host's layer logs it.

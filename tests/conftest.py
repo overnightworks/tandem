@@ -306,6 +306,17 @@ def store_failure(
     )
 
 
+@pytest.fixture(params=list(FailureReason))
+def proxied_store_failure(
+    request: pytest.FixtureRequest,
+) -> StoreFailure:
+    """Like `store_failure`, with the client behind the proxy for both failures, so a test may stall
+    a call and let the failure meet it."""
+    return request.getfixturevalue(
+        "proxied_outage" if request.param is FailureReason.OUTAGE else "proxied_refusal"
+    )
+
+
 @pytest.fixture
 def due_entry(key_prefix: str, new_deadlines: Callable[..., Deadlines]) -> DueEntry:
     """`serve_due` on the deadlines of one kind."""

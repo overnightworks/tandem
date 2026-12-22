@@ -3,13 +3,14 @@
 `Leases.kept` and `Locks.held` repeat an attempt until they are stopped (`repeat_until_stopped`)
 and write its failures through logline's `FailedRuns`; the deadline serving loop uses it too.
 They leave through a shielded exit that outlives a cancelled caller
-(`finished_despite_cancellation`) and say whether the thing kept is alive (`Liveness`).
+(`finished_despite_cancellation`), name a failed store call at that exit the same way
+(`reason_named`, `failure_fields`) and say whether the thing kept is alive (`Liveness`).
 Every line stays on its caller's logger: this module writes none.
 """
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from enum import StrEnum
 
 from logline import FailedRuns, StepTimer
@@ -51,6 +52,26 @@ async def finished_despite_cancellation(
             on_failed(failure)
         raise
     cleanup.result()
+
+
+@contextlib.asynccontextmanager
+async def reason_named(timer: StepTimer) -> AsyncGenerator[None]:
+    """`timer` around the store call of a hold's exit: a `StoreError` that leaves it puts its
+    `reason` on the failed line and passes on, for the caller to hold back."""
+    async with timer:
+        try:
+            yield
+        except StoreError as error:
+            timer.fail(failure_reason(error))
+            raise
+
+
+def failure_fields(failure: BaseException) -> dict[str, str]:
+    """What a line about `failure` says of it: `error_type`, and the `reason` of a `StoreError`."""
+    fields = {"error_type": type(failure).__name__}
+    if isinstance(failure, StoreError):
+        fields["reason"] = failure_reason(failure)
+    return fields
 
 
 async def paused_until_stopped(stopping: asyncio.Event, seconds: float) -> bool:

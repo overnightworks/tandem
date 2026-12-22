@@ -162,28 +162,22 @@ async def test_cancelling_the_body_during_a_renewal_leaves_the_holder_gone_for_g
 @pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
 async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     end_fails: bool,
-    refused_store: StoreFailure,
+    store_failure: StoreFailure,
     new_leases: Callable[..., Leases],
     log_lines: LogStream,
 ):
-    """Spec: LEASE-15, LOG-19."""
-    leases = new_leases(refused_store.client, lasts=LASTS)
+    """Spec: LEASE-15, LOG-19, LOG-39, LOG-40."""
+    leases = new_leases(store_failure.client, lasts=LASTS)
 
-    async def hold_then_exit() -> None:
-        async with leases.kept(HOLDER, every=EVERY):
-            if end_fails:
-                await refused_store.begin()
-
-    if end_fails:
-        with pytest.raises(StoreError):
-            await hold_then_exit()
-    else:
-        await hold_then_exit()
+    async with leases.kept(HOLDER, every=EVERY):
+        if end_fails:
+            await store_failure.begin()
 
     (line,) = log_lines.events("lease_end.ended", logger="tandem.leases")
     assert line["level"] == ("error" if end_fails else "info")
     assert line["outcome"] == ("failed" if end_fails else "ok")
     assert line.get("error_type") == (StoreError.__name__ if end_fails else None)
+    assert line.get("reason") == (store_failure.reason if end_fails else None)
     assert (line["lease_family"], line["holder_id"]) == ("owner", HOLDER)
     assert not log_lines.events("lease_end.failed", logger="tandem.leases")
 
@@ -191,21 +185,22 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
 @pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
 async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_propagates(
     end_fails: bool,
-    proxied_refusal: StoreFailure,
+    proxied_store_failure: StoreFailure,
     redis_url: str,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
     log_lines: LogStream,
 ):
-    """Spec: LEASE-15, LOG-9."""
-    leases = new_leases(proxied_refusal.client, lasts=LONG_LASTS)
+    """Spec: LEASE-15, LEASE-27, LOG-9, LOG-39, LOG-40."""
+    leases = new_leases(proxied_store_failure.client, lasts=LONG_LASTS)
     reader = new_leases(make_client(redis_url), lasts=LASTS)
     task = await _inside_kept(leases, LONG_EVERY)
-    await _stalled_at_exit(proxied_refusal.proxy, task)
+    await _stalled_at_exit(proxied_store_failure.proxy, task)
     task.cancel()
     if end_fails:
-        await proxied_refusal.begin()
-    proxied_refusal.proxy.restore()
+        await proxied_store_failure.begin_at_the_stall()
+    else:
+        proxied_store_failure.proxy.restore()
     await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
@@ -218,6 +213,7 @@ async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_pr
     for failure in failures:
         assert failure["level"] == "error"
         assert failure["error_type"] == StoreError.__name__
+        assert failure["reason"] == proxied_store_failure.reason
         assert (failure["lease_family"], failure["holder_id"]) == ("owner", HOLDER)
     errors = [line for line in log_lines.of_logger("tandem.leases") if line["level"] == "error"]
     assert errors == failures
