@@ -14,7 +14,7 @@ from tandem import Leases, Locks, StoreError
 from tests.support.keeping import LONG_EVERY, LONG_LASTS, HeldEntry, KeepingEntry, KeptEntry
 from tests.support.log_fields import field
 from tests.support.store_failures import SecretSource, SecretSourceDown, StoreFailure
-from tests.support.waiting import within
+from tests.support.waiting import until, within
 
 pytestmark = pytest.mark.integration
 
@@ -89,13 +89,18 @@ async def test_the_lines_of_a_run_of_failed_attempts_are_written_in_the_trace_th
 async def test_a_run_of_failed_attempts_counts_per_block_after_a_block_that_ended_inside_one(
     entry: KeepingEntry, store_failure: StoreFailure, log_lines: LogStream
 ):
-    """Spec: LOG-8, LOG-33."""
+    """Spec: LEASE-27, LOCK-24, LOG-8, LOG-33."""
     first_block = AsyncExitStack()
     await first_block.enter_async_context(entry.keeping(store_failure.client))
     await store_failure.begin()
     await within(log_lines.await_for(entry.event, logger=entry.logger))
     await first_block.aclose()  # the exit cannot reach the failing store
     await store_failure.end()
+
+    async def lapsed() -> bool:
+        return not await entry.alive()
+
+    await until(lapsed)  # the hold the exit could not end runs out by itself
 
     async with entry.keeping(store_failure.client):
         await store_failure.begin()
