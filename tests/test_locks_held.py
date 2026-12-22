@@ -607,7 +607,7 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
     new_locks: Callable[..., Locks],
     log_lines: LogStream,
 ):
-    """Spec: LOCK-17, LOCK-23, LOG-35, LOG-40."""
+    """Spec: LOCK-17, LOCK-23, LOG-35, LOG-40, LOG-42."""
     locks = new_locks(proxied_store_failure.client, lasts=LONG_LASTS)
     generation = await _acquired(locks)
     inside = asyncio.Event()
@@ -636,6 +636,8 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
     )
     errors = [line for line in log_lines.of_logger(_LOGGER) if line["level"] == "error"]
     assert errors == failures
+    (release,) = log_lines.events("lock_release.ended", logger=_LOGGER)
+    assert (release["level"], release["outcome"]) == ("info", Outcome.CANCELLED)
     if not release_fails:
         assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
