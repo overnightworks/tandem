@@ -17,7 +17,7 @@ from tests.support.keeping import EVERY, LASTS, LOCK_NAME, LONG_EVERY, LONG_LAST
 from tests.support.locks import FAMILY, expiry_of, wipe
 from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
-from tests.support.store_failures import StoreFailure
+from tests.support.store_failures import SUCCESS_ONCE_AND_EACH_FAILURE, StoreFailure
 from tests.support.waiting import BOUND_SECONDS, elapsed, until, within
 
 pytestmark = pytest.mark.integration
@@ -449,7 +449,7 @@ async def test_a_run_out_without_cancel_on_loss_does_not_cancel_the_block_and_re
     new_locks: Callable[..., Locks],
     log_lines: LogStream,
 ):
-    """Spec: LOCK-15, LOCK-16, LOCK-22, LOG-34."""
+    """Spec: LOCK-15, LOCK-16, LOCK-22, LOG-34, LOG-41."""
     locks = new_locks(store_failure.client, lasts=LASTS)
     generation = await _acquired(locks)
     task = asyncio.current_task()
@@ -599,11 +599,13 @@ async def test_the_release_line_does_not_time_the_wait_for_the_last_extension(
 
 
 @pytest.mark.parametrize(
-    "release_fails", [False, True], ids=["the-release-succeeds", "the-release-fails"]
+    ("proxied_store_failure", "release_fails"),
+    SUCCESS_ONCE_AND_EACH_FAILURE,
+    indirect=["proxied_store_failure"],
 )
 async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release_ends(
-    release_fails: bool,
     proxied_store_failure: StoreFailure,
+    release_fails: bool,
     new_locks: Callable[..., Locks],
     log_lines: LogStream,
 ):
@@ -660,11 +662,13 @@ async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_relea
 
 
 @pytest.mark.parametrize(
-    "release_fails", [False, True], ids=["the-release-succeeds", "the-release-fails"]
+    ("store_failure", "release_fails"),
+    SUCCESS_ONCE_AND_EACH_FAILURE,
+    indirect=["store_failure"],
 )
 async def test_cancel_mode_exited_in_another_task_raises_runtime_error_once_it_tried_the_release(
-    release_fails: bool,
     store_failure: StoreFailure,
+    release_fails: bool,
     new_locks: Callable[..., Locks],
     log_lines: LogStream,
 ):

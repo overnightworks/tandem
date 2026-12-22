@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import cast
 
+import pytest
 from redis.asyncio import Redis
 from redis.credentials import CredentialProvider
 
@@ -13,6 +14,14 @@ from tests.support.waiting import until
 
 # Above the server's `acllog-max-len` (128), so ACL LOG returns every entry it keeps, not ten.
 ACL_LOG_ENTRIES = 1000
+
+# The (failure, fails) cases of a test whose call succeeds or fails: no failure begins when it
+# succeeds, so that runs once, with the failure fixture set indirectly.
+SUCCESS_ONCE_AND_EACH_FAILURE = [
+    pytest.param(FailureReason.OUTAGE, False, id="it-succeeds"),
+    pytest.param(FailureReason.OUTAGE, True, id="an-outage-fails-it"),
+    pytest.param(FailureReason.REFUSED, True, id="a-refusal-fails-it"),
+]
 
 
 @dataclass

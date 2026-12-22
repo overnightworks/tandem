@@ -13,7 +13,7 @@ from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.keeping import EVERY, HOLDER, LASTS, LONG_EVERY, LONG_LASTS
 from tests.support.leases import liveness_of, until_gone
 from tests.support.proxy import TcpProxy
-from tests.support.store_failures import StoreFailure
+from tests.support.store_failures import SUCCESS_ONCE_AND_EACH_FAILURE, StoreFailure
 from tests.support.waiting import until, within
 
 pytestmark = pytest.mark.integration
@@ -179,10 +179,14 @@ async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
     assert not log_lines.events("lease_end.failed", logger="tandem.leases")
 
 
-@pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
+@pytest.mark.parametrize(
+    ("proxied_store_failure", "end_fails"),
+    SUCCESS_ONCE_AND_EACH_FAILURE,
+    indirect=["proxied_store_failure"],
+)
 async def test_a_cancelled_exit_waits_for_its_cleanup_before_the_cancellation_propagates(
-    end_fails: bool,
     proxied_store_failure: StoreFailure,
+    end_fails: bool,
     redis_url: str,
     make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
