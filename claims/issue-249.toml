@@ -1,8 +1,0 @@
-claim_id = "78ca2658a0384ce1bc4d94bbe7a1183f"
-agent = "Claude 5420ecfb-178f-47b5-a544-0088361a028e"
-role = "builder"
-base = "c091f438c673bfdae313a8e3b926f65a226780f5"
-branch = "claude/issue-249-a-failed-end-or-release-at-the-exit-of-k"
-scope = ["docs/reference.md", "src/tandem/leases.py", "src/tandem/locks.py", "tests"]
-opened_commit = "7736d2793e5f910caf3afcecdcc358d44dee2e72"
-whole_reason = "Both exits follow one rule, and the tests that pin the raise change with them."
