@@ -642,29 +642,20 @@ async def test_a_cancellation_in_the_second_exit_phase_is_held_until_the_release
         assert (await locks.state(LOCK_NAME)).liveness is Liveness.GONE
 
 
-@pytest.mark.parametrize(
-    "release_fails", [False, True], ids=["the-release-succeeds", "the-release-fails"]
-)
 async def test_an_uncancelled_exit_writes_lock_release_ended_like_a_direct_release(
-    release_fails: bool,
-    store_failure: StoreFailure,
-    new_locks: Callable[..., Locks],
+    pod: Locks,
     log_lines: LogStream,
 ):
-    """Spec: LOCK-17, LOG-5, LOG-40, LOG-41."""
-    locks = new_locks(store_failure.client, lasts=RIDE_OUT_LASTS)
-    generation = await _acquired(locks)
+    """Spec: LOCK-17, LOG-5, LOG-41."""
+    generation = await _acquired(pod)
 
-    async with locks.held(LOCK_NAME, generation, every=EVERY):
-        if release_fails:
-            await store_failure.begin()
+    async with pod.held(LOCK_NAME, generation, every=EVERY):
+        pass
 
     (line,) = log_lines.events("lock_release.ended", logger=_LOGGER)
-    assert line["level"] == ("error" if release_fails else "info")
-    assert line["outcome"] == (Outcome.FAILED if release_fails else Outcome.OK)
-    assert line.get("error_type") == (StoreError.__name__ if release_fails else None)
-    assert line.get("reason") == (store_failure.reason if release_fails else None)
-    assert line["lock_family"] == FAMILY
+    assert (line["level"], line["outcome"], line["lock_family"]) == ("info", Outcome.OK, FAMILY)
+    assert "error_type" not in line
+    assert "reason" not in line
     assert not log_lines.events("lock_release.failed", logger=_LOGGER)
 
 

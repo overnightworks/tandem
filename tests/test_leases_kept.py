@@ -159,25 +159,22 @@ async def test_cancelling_the_body_during_a_renewal_leaves_the_holder_gone_for_g
     assert await liveness_of(leases, HOLDER) is Liveness.GONE
 
 
-@pytest.mark.parametrize("end_fails", [False, True], ids=["the-end-succeeds", "the-end-fails"])
 async def test_an_uncancelled_exit_writes_lease_end_ended_like_a_direct_end(
-    end_fails: bool,
-    store_failure: StoreFailure,
+    redis_url: str,
+    make_client: Callable[..., Redis],
     new_leases: Callable[..., Leases],
     log_lines: LogStream,
 ):
-    """Spec: LEASE-15, LOG-19, LOG-39, LOG-40."""
-    leases = new_leases(store_failure.client, lasts=LASTS)
+    """Spec: LEASE-15, LOG-39."""
+    leases = new_leases(make_client(redis_url), lasts=LASTS)
 
     async with leases.kept(HOLDER, every=EVERY):
-        if end_fails:
-            await store_failure.begin()
+        pass
 
     (line,) = log_lines.events("lease_end.ended", logger="tandem.leases")
-    assert line["level"] == ("error" if end_fails else "info")
-    assert line["outcome"] == ("failed" if end_fails else "ok")
-    assert line.get("error_type") == (StoreError.__name__ if end_fails else None)
-    assert line.get("reason") == (store_failure.reason if end_fails else None)
+    assert (line["level"], line["outcome"]) == ("info", "ok")
+    assert "error_type" not in line
+    assert "reason" not in line
     assert (line["lease_family"], line["holder_id"]) == ("owner", HOLDER)
     assert not log_lines.events("lease_end.failed", logger="tandem.leases")
 

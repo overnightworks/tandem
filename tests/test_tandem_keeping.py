@@ -139,7 +139,7 @@ async def test_a_failed_exit_raises_nothing_and_leaves_the_block_to_end_as_it_en
     store_failure: StoreFailure,
     log_lines: LogStream,
 ):
-    """Spec: LEASE-15, LEASE-27, LOCK-17, LOCK-24, LOG-40."""
+    """Spec: LEASE-15, LEASE-27, LOCK-17, LOCK-24, LOG-5, LOG-39, LOG-40, LOG-41."""
 
     async def block() -> None:
         async with entry.keeping(store_failure.client):
