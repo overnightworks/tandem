@@ -1,8 +1,0 @@
-claim_id = "c06635d8155b4533bb54f4cc027e0aee"
-agent = "Claude a3264953-31c0-43bf-9e7d-2d768c825313"
-role = "builder"
-base = "31479b198f56e7bca45fa229e849cb87346e3055"
-branch = "claude/issue-207-quality-0-37-0"
-scope = [".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml", "quality/config.toml"]
-opened_commit = "55660a7109a9129694f7b64c42ae85be35d33094"
-whole_reason = "quality's pin lives in all three workflows, and its release may ask for one configuration entry; together they are one pin move."
