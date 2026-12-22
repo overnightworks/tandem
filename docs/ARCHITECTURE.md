@@ -102,7 +102,8 @@ Module owners in `tandem`:
   (readiness, the bounded start, serialised handling, the sender's trace).
 - `keeping` owns what `kept`, `held` and the serving loop share: the loop that repeats an attempt until it is
   stopped, what a repeating background run writes (its first failure and its recovery), the shielded exit that
-  outlives a cancelled caller, and `Liveness`. It has no logger; every line stays on its caller's.
+  outlives a cancelled caller, what a failed store call at that exit says (`reason_named`, `failure_fields`),
+  and `Liveness`. It has no logger; every line stays on its caller's.
 - `deadlines` owns `Deadlines` and `Due`: the deadline scripts and the serving loop over any
   deadline queue (`serve_due`).
 - `leases` owns `Leases` and its records: the lease scripts, `kept` and the sweep. Its lapse queue is a
@@ -199,7 +200,8 @@ pod re-read, and nothing more.
 
 **Failure.** Every failure of Redis is a `StoreError` that says whether it was an outage or a refusal. The
 serving loops ride out both as failed rounds with a back-off and end only when cancelled; `kept` and `held`
-retry a failed background call after `every`, `held` until `lasts` have passed since its last success;
+retry a failed background call after `every`, `held` until `lasts` have passed since its last success, and
+both log a failed end or release at their exit without raising it, so it never replaces how the block ended;
 `following` rides out an outage and ends on a refusal, which is its `on_failed` contract; `publish` says
 nothing of whether the wake arrived. The [reference](reference.md) says how a failure reaches the host.
 

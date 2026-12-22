@@ -12,11 +12,14 @@ from typing import cast
 from logline import StepTimer
 
 from tandem.client import Client
+from tandem.errors import StoreError
 from tandem.keeping import (
     Liveness,
+    failure_fields,
     finished_despite_cancellation,
     loop_time,
     paused_until_stopped,
+    reason_named,
     repeat_until_stopped,
 )
 from tandem.keys import LockKeys, lock_keys
@@ -230,7 +233,9 @@ class Locks:
         keeper touches no task, and the block, which may exit in another task, is only told by the
         log line and fences its work itself. At exit an extension in flight completes, or is cut off
         at the run-out, which is then the loss; else the lock is released, even when the exit is
-        cancelled, and the cancellation then propagates.
+        cancelled, and the cancellation then propagates. A `StoreError` of that release is logged
+        and not raised, so it never replaces how the block ended, `LockLost` and the `RuntimeError`
+        included, and a lock the release did not reach runs out by itself.
         """
         return self._held(name, generation, checked_every(every, self._lasts), cancel_on_loss)
 
@@ -318,27 +323,30 @@ class Locks:
     async def _release_unless_lost(
         self, keeping: _Keeping, name: str, generation: str, *, failure_is_hidden: bool
     ) -> None:
-        """The exit's second phase. A cancellation of the first phase hides a failed release: the
-        failure is then logged once as `lock_release.failed`, and its timed line is a warning."""
+        """The exit's second phase, which raises no `StoreError`: its timed line says it. A
+        cancellation of the first phase hides a failed release: the failure is then logged once as
+        `lock_release.failed`, and its timed line is a warning."""
         if keeping.lost:
             return
+        timer = self._step("lock_release.ended")
+        if failure_is_hidden:
+            timer.handled()
         try:
-            async with self._step("lock_release.ended") as timer:
-                if failure_is_hidden:
-                    timer.handled()
+            async with reason_named(timer):
                 await finished_despite_cancellation(
                     asyncio.create_task(self._release_untimed(name, generation)),
                     self._log_release_failed,
                 )
         except Exception as failure:
-            if not failure_is_hidden:
+            if failure_is_hidden:
+                self._log_release_failed(failure)
+            elif not isinstance(failure, StoreError):
                 raise
-            self._log_release_failed(failure)
 
     def _log_release_failed(self, failure: BaseException) -> None:
         logger.error(
             "lock_release.failed",
-            extra={"error_type": type(failure).__name__, **self._fields()},
+            extra={**failure_fields(failure), **self._fields()},
         )
 
     async def state(self, name: str) -> LockState:
