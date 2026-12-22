@@ -1,2 +1,8 @@
 [gate]
 mandatory_jobs = ["checks", "lowest-direct"]
+
+[[dead.library]]
+module = "tandem"
+reason = "a library: the fleet's apps use its public names from their own repositories, which this check does not read"
+item = "#207"
+date = 2026-12-22
