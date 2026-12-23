@@ -1,0 +1,7 @@
+claim_id = "cacfb45eeaf84f9494e34c933b3be172"
+agent = "Claude a3264953-31c0-43bf-9e7d-2d768c825313"
+role = "builder"
+base = "8f5c69a5b76cb9c8d616579147d2a04d03968210"
+branch = "docs/release-rerun-before-tag"
+scope = ["AGENTS.md"]
+opened_commit = "28c5a68d6f32c1637827751aa9137e579830cabe"
