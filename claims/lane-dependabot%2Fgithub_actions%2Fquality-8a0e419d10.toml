@@ -1,8 +1,0 @@
-claim_id = "259a8d7d87e64893b48a5bec034a7fba"
-agent = "Claude a3264953-31c0-43bf-9e7d-2d768c825313"
-role = "builder"
-base = "a4b741a1de24d0d85ee194e55378b2775f158fa1"
-branch = "dependabot/github_actions/quality-8a0e419d10"
-scope = [".github/workflows/ci.yml", ".github/workflows/code-scanning.yml", ".github/workflows/release.yml"]
-opened_commit = "bd5d40b4974fcbda6b5cebe44dc6e8832316be91"
-whole_reason = "One quality release moves its four workflow pins together."
