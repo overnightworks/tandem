@@ -11,7 +11,7 @@
 ## Rules
 
 - `tandem.__version__` is the one version. It stays a plain string literal and is raised alone, in the pull request before the release.
-- A tag is never moved or re-created; a broken release gets the next patch tag. A gate refusal leaves no tag, so the release is dispatched again once its cause is gone; after a failed `tag` job, re-run the failed jobs, never all jobs.
+- A tag is never moved or re-created; a broken release gets the next patch tag. While no tag exists, whatever failed, dispatch the release again once the cause is gone; if the `tag` job failed after creating the tag, re-run the failed jobs, never all jobs.
 - Redis and logline are the two runtime dependencies; fakeredis, pytest and the other test tools are dev-only, and `.importlinter` keeps them out of `tandem`. `pyproject.toml` declares logline as a version range by name in `[project.dependencies]` and its git tag only in the dev group (`tool.uv.sources`); the host pins the tag.
 - Every log point is a literal `<noun>.<verb_past>` event on `tandem.<module>` with its fields in `extra=`; tandem never calls logline's `configure` or structlog. The event names are public (`docs/reference.md`, "What tandem logs").
 - Every name tandem gives in Redis is built in `tandem.keys`; no other module writes a key or channel literal.
