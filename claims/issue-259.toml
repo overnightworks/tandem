@@ -1,0 +1,7 @@
+claim_id = "6dc6b6e2c0d041c7aef82a0daba83de7"
+agent = "Claude a3264953-31c0-43bf-9e7d-2d768c825313"
+role = "builder"
+base = "62800d43c474282f90c068ad3e1525c31f5dfcbf"
+branch = "claude/issue-259-the-local-gate-check-uses-the-installed"
+scope = ["AGENTS.md"]
+opened_commit = "9b536ff8670dca9e4f51bde2b7273596b2acbcaf"
