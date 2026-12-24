@@ -85,7 +85,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: overnightworks/quality/.github/workflows/gate.yml@fc875315b4594c02fa3809a17b51ca15b1f371d1 # v0.38.0
+    uses: overnightworks/quality/.github/workflows/gate.yml@2efaebb3a696b6838e60b535696789417c8019e5 # probe for quality#1418
     with:
       coverage-artifact: coverage
     secrets:
