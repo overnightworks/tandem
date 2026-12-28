@@ -672,12 +672,15 @@ Twelve duties remain: one for the wake, two for deadlines, five for leases, thre
    `on_resync` and at its periodic idempotent reconcile, and reads GONE as the signal that nobody renews. The
    limits are those of duty 3: a `FLUSHALL` on an open subscription and a host without a wake channel are
    repaired only by the reconcile period.
-8. **Run `serve_lapses` at all times on at least one pod of every lease family, independent of what that pod
-   holds, because it is the family's sweeper.**
+8. **Run `serve_lapses` on at least one pod of every lease family, independent of what that pod holds,
+   because it is the family's sweeper.**
    `serve_lapses` sweeps the expired leases into the lapse queue and hands each lapse to a handler. Without it
-   expired holders stay in the family's keys and its lapse queue grows; a host that does nothing on a lapse
-   runs it with a `handle` that does nothing. A sweeper tied to a hold handles no lapse once every holder has
-   died.
+   expired holders stay in the family's keys and its lapse queue grows. A family whose lapse must trigger
+   something needs a serving pod that runs at all times and outlives its holders, because a sweeper tied to a
+   hold handles no lapse once every holder has died. A family whose lapses have no effect runs it with a
+   `handle` that does nothing and may serve from its own holder pods, if each serves as long as its process
+   lives, whether or not it holds its lease: while none of them runs, expired leases and queued lapses wait
+   for the next start, and the reads `state` and `live` do not depend on the sweep.
 9. **Fence the work under a lock with its generation, because a lock can be lost under its holder:** `held` stops
    the block at a loss, or only tells a block that fences itself; a host that calls `extend` itself stops at its
    first `False` (LOCK-10, LOCK-11); work that went on after the loss is refused by the host's own store.
