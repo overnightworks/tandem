@@ -1,0 +1,7 @@
+claim_id = "ecfb9e6bc2c64a33b3e1c1870e05a0d5"
+agent = "Claude 9a6655ea-ac31-4b51-a982-cba67df2f553"
+role = "builder"
+base = "647a4be05c5ea8daabb2faa4345ca32f647cf536"
+branch = "docs/duty-8-own-family"
+scope = ["docs/reference.md"]
+opened_commit = "7f6f941f210b48cb0197da9ed64f686bca6b091b"
