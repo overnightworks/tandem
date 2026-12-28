@@ -1,7 +1,0 @@
-claim_id = "2b9887757ba74596882e32c294b14c6b"
-agent = "Claude 9a6655ea-ac31-4b51-a982-cba67df2f553"
-role = "builder"
-base = "159c8586d0264faa8e0991eaab26f305d86f5a9c"
-branch = "claude/issue-276-redis-test-script-leaves-no-volume"
-scope = ["scripts/run_redis_tests.sh"]
-opened_commit = "f25c18dab5673c5f22a0d6d5556dd8e5a014c49a"
