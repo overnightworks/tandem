@@ -192,7 +192,7 @@ Ruled by the operator.
 Decided by the head.
 
 - LEASE-28: A holder that is ALIVE has `generation` None when its generation is missing or is no text in the client's encoding, and `remaining` None when the time left fits no `timedelta`, each on its own; only the expiry decides ALIVE.
-- LEASE-31: A client that decodes responses (`decode_responses=True`) fails inside redis-py on an entry that is no text in its encoding: a read raises `UnicodeDecodeError` and a serving loop ends with it.
+- LEASE-31: A client that decodes responses (`decode_responses=True`) fails inside redis-py on an entry that is no text in its encoding: a read raises `UnicodeDecodeError` and a serving loop ends with it. A bytes client with a lossy `encoding_errors` (`"replace"` or `"ignore"`) gets no drop: an unreadable key is returned mangled, `done` does not remove it, and a serving loop handles it again after every `claim_for`.
 
 ### `await leases.live()`
 
