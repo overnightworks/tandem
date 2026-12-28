@@ -1,15 +1,20 @@
+import asyncio
 from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from tandem import Deadlines, StoreError
+from tandem import Deadlines, Due, StoreError
 from tests.support.backends import Backend
 from tests.support.deadlines import claim_when_due, redis_ms, state_of, until_redis_ms
+from tests.support.log_fields import assert_no_record_carries, field
 from tests.support.proxy import TcpProxy
+from tests.support.serving import queued_keys, seed_due, unreadable_entries
+from tests.support.waiting import within
 
 pytestmark = pytest.mark.integration
 
@@ -139,3 +144,86 @@ async def test_a_claim_whose_reply_is_lost_expires_after_claim_for_and_reaches_a
     assert state[0] == "claimed"
     (reclaimed,) = await claim_when_due(other)
     assert reclaimed.key == "room-1"
+
+
+def _dropped_counts(log_lines: LogStream) -> list[int]:
+    lines = log_lines.events("deadline_entry.dropped", logger="tandem.deadlines")
+    assert {(line["level"], line["deadline_kind"]) for line in lines} <= {("warning", "work")}
+    return [field(line, "dropped_count", int) for line in lines]
+
+
+@pytest.mark.parametrize(
+    "good", [["room-1"], []], ids=["a good key behind them", "nothing else is due"]
+)
+async def test_claim_due_drops_every_due_key_it_cannot_read_and_returns_what_else_is_due(
+    backend: Backend,
+    new_deadlines: Callable[..., Deadlines],
+    log_lines: LogStream,
+    caplog: pytest.LogCaptureFixture,
+    good: list[str],
+):
+    """Spec: DEADLINE-31, DEADLINE-33, LOG-44."""
+    deadlines = new_deadlines(backend.new_client())
+    client = backend.new_client()
+    await seed_due(client, deadlines.keys, *unreadable_entries(16))
+    for key in good:
+        await deadlines.set(key, timedelta(0))
+
+    claimed = await deadlines.claim_due(limit=8)
+
+    assert [due.key for due in claimed] == good
+    assert _dropped_counts(log_lines) == [8, 8]
+    assert_no_record_carries(caplog.records, "garbled")
+    assert await queued_keys(client, deadlines.keys) == {key.encode() for key in good}
+
+
+async def test_claim_due_drops_an_unreadable_key_whose_claim_ran_out(
+    backend: Backend, new_deadlines: Callable[..., Deadlines], log_lines: LogStream
+):
+    """Spec: DEADLINE-31, LOG-44."""
+    deadlines = new_deadlines(backend.new_client())
+    client = backend.new_client()
+    (key,) = unreadable_entries(1)
+    await client.zadd(deadlines.keys.claimed, {key: 1})
+    await client.hset(deadlines.keys.claim, key, "the token of a claimer that is gone")
+
+    assert await deadlines.claim_due(limit=8) == []
+
+    assert _dropped_counts(log_lines) == [1]
+    assert await queued_keys(client, deadlines.keys) == set()
+
+
+async def test_a_drop_that_fails_raises_after_counting_what_was_dropped_and_loses_nothing(
+    proxy: TcpProxy,
+    proxied_client: Redis,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_deadlines: Callable[..., Deadlines],
+    log_lines: LogStream,
+):
+    """Spec: DEADLINE-31, DEADLINE-34, DEADLINE-11, LOG-44."""
+    client = make_client(redis_url)
+    claimer = new_deadlines(proxied_client, claim_for=SHORT_CLAIM)
+    first, second = unreadable_entries(2)
+    # The server loads the claim and the drop script here, so that each is one request below.
+    await claimer.claim_due(limit=1)
+    await claimer.done(Due("absent", "no token"))
+    await seed_due(client, claimer.keys, first, second)
+    await claimer.set("room-1", timedelta(0))
+
+    claiming = asyncio.create_task(claimer.claim_due(limit=8))
+    await proxy.requests_passed(2)  # the claim and the first drop
+    proxy.stall()
+    await proxy.requests_stalled()
+    proxy.cut()
+    with pytest.raises(StoreError):
+        await within(claiming)
+
+    assert _dropped_counts(log_lines) == [1]
+    assert await queued_keys(client, claimer.keys) == {second, b"room-1"}
+
+    again = await claim_when_due(new_deadlines(client, claim_for=SHORT_CLAIM))
+
+    assert [due.key for due in again] == ["room-1"]
+    assert _dropped_counts(log_lines) == [1, 1]
+    assert await queued_keys(client, claimer.keys) == {b"room-1"}

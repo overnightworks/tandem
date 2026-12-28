@@ -50,6 +50,7 @@ async def test_every_lease_call_the_host_awaits_writes_one_line_with_its_outcome
     assert failed["error_type"] == StoreError.__name__
     assert field(done, "duration_ms", float) >= 0
     assert field(failed, "duration_ms", float) >= 0
+    assert "unreadable_count" not in done
     for line in (done, failed):
         assert line["lease_family"] == "owner"
         assert line.get("holder_id") == holder

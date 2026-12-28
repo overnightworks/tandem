@@ -64,5 +64,6 @@ async def test_every_lock_or_slot_call_writes_one_line_with_its_outcome(
     assert done["outcome"] == Outcome.OK
     assert failed["level"] == "error"
     assert failed["outcome"] == Outcome.FAILED
+    assert "unreadable_count" not in done
     assert failed["error_type"] == StoreError.__name__
     assert done[case.structure.family_field] == failed[case.structure.family_field]

@@ -100,6 +100,9 @@ Decided by the head.
 
 - DEADLINE-6: Claims at most `limit` keys that are due, and then keys whose claim ran out, each under a fresh random 128-bit token, and returns them as `Due`s.
 - DEADLINE-7: `limit` is at least 1, or it raises `ValueError` naming the argument.
+- DEADLINE-31: A claimed key that is no text in the client's encoding is dropped: removed as `done` removes it, returned to nobody and not counted as claimed.
+- DEADLINE-33: `claim_due` claims again while it found only such keys, so an empty list means nothing was due.
+- DEADLINE-34: A removal that fails raises its `StoreError`; the claim's other keys stay claimed and return after `claim_for`.
 
 ### `await deadlines.extend(due)`
 
@@ -118,10 +121,11 @@ Decided by the head.
 Decided by the head.
 
 - DEADLINE-21: Runs until cancelled. Each `every` it runs `reconcile` when given, claims the due keys in small batches until none is due, and calls `await handle(due)` for each, so every due key reaches a handler at least once.
+- DEADLINE-32: A key that `claim_due` drops (DEADLINE-31) gets no `handle`, and the due keys behind such keys are handled in the same round; only a writer that goes on adding them holds those back.
 - DEADLINE-22: While `handle` runs its claim is extended every `claim_for / 3`; `handle` is never cancelled when its claim runs out; an exception that is no `StoreError` from an extension ends the loop.
 - DEADLINE-23: `done` follows a `handle` that returns, and changes nothing when the handler ended the claim itself with `recur`, `done` or `cancel` (DEADLINE-9). A `handle` that raises is logged and gets no `done`: what it ended itself stays ended, otherwise its key returns to a worker when its claim runs out. So each use picks its failure rule: to retry, the handler raises without ending the claim; to move to the next tick, it catches its body's `Exception` and calls `recur` after a return and in the `except`, never in a `finally`, so a cancelled body is not recurred.
 - DEADLINE-24: Each `handle` runs in a trace of its own, which ends with it.
-- DEADLINE-25: An outage or a refusal of Redis out of a claim, a `done` or `reconcile` is ridden out with the back-off of the wake channel's following, and the loop ends only when cancelled.
+- DEADLINE-25: An outage or a refusal of Redis out of a claim, a `done` or `reconcile` is ridden out with the back-off of the wake channel's following, and the loop ends only when cancelled (limit: LEASE-31).
 - DEADLINE-26: `every` is a positive `timedelta`, or it raises `ValueError` naming `every`.
 - DEADLINE-27: `reconcile` runs first in every round, inside the round's trace and failure handling: the host arms its keys there. A `StoreError` it raises, or one chained in its exception, fails the round like a failed claim; any other exception ends the loop and writes no tandem line, so a `reconcile` catches its own temporary failures (its own database, say).
 - DEADLINE-28: Cancelling the loop cancels the running `handle`; the loop calls no `done` and ends no claim for it, so the claim runs out and another worker runs the key again, while a transition the handler made itself stands. Recurrence and Redis `TIME` stay the host's: tandem computes no `due_in`.
@@ -157,7 +161,7 @@ A caller's Lua, run after `LUA_KIT`.
 
 Decided by the head.
 
-The leases of one `family` of one app. A lease lasts `lasts` after its latest renewal; a claim on a lapse holds for `claim_for`.
+The leases of one `family` of one app. A lease lasts `lasts` after its latest renewal; a claim on a lapse holds for `claim_for`. A process the host trusts less than the app's other pods gets a `key_prefix` of its own for its leases and locks, never only a family ([Trust](ARCHITECTURE.md#5-crosscutting-concepts)).
 
 - LEASE-1: `key_prefix` and `family` are each one segment matching `[a-z0-9][a-z0-9-]*`; anything else raises `ValueError` naming the argument.
 - LEASE-2: `lasts` and `claim_for` are positive `timedelta`s; anything else raises `ValueError` naming the argument.
@@ -185,11 +189,21 @@ Ruled by the operator.
 - LEASE-8: Otherwise UNKNOWN until `lasts` have passed since the app's epoch, then GONE, and `generation` and `remaining` are None. The epoch is the Redis time of the first command of any pod after Redis lost its data, so a restart reads UNKNOWN, not GONE, for `lasts`; a host reconciles after the restart. A host that did not start the lease reads its generation here, for example to accept an add under the agent's current generation and later end only what that generation made on a `Lapse`.
 - LEASE-9: An empty collection returns `{}` without a Redis call.
 
+Decided by the head.
+
+- LEASE-28: A holder that is ALIVE has `generation` None when its generation is missing or is no text in the client's encoding, and `remaining` None when the time left fits no `timedelta`, each on its own; only the expiry decides ALIVE.
+- LEASE-31: A client that decodes responses (`decode_responses=True`) fails inside redis-py on an entry that is no text in its encoding: a read raises `UnicodeDecodeError` and a serving loop ends with it.
+- LEASE-32: A bytes client with a lossy `encoding_errors` (`"replace"` or `"ignore"`) gets no drop: an unreadable key is returned mangled, `done` does not remove it, and a serving loop handles it again after every `claim_for`.
+
 ### `await leases.live()`
 
 Ruled by the operator.
 
 - LEASE-10: A `Roster(holders, settled)`, read in one script: every live holder, and whether `lasts` have passed since the epoch. A roster that is not `settled` may miss holders that a restart took.
+
+Decided by the head.
+
+- LEASE-29: A live holder that is no text in the client's encoding is left out of `holders`, and the rest are answered: a holder is a string (LEASE-3), so no host could name that one.
 
 ### `leases.kept(holder, *, every)`
 
@@ -207,10 +221,11 @@ Decided by the head.
 Decided by the head.
 
 - LEASE-16: Runs until cancelled. Each `every` it sweeps expired leases into the lapse queue in bounded batches and claims the due lapses in small batches until none is due, and calls `await handle(lapse)` for each, at least once.
+- LEASE-30: A due lapse whose holder or generation is no text in the client's encoding is dropped (DEADLINE-31) without a `handle`. The host's reconcile (duty 7) finds a readable holder lost so.
 - LEASE-17: While `handle` runs its claim is extended every `claim_for / 3`; `handle` is never cancelled; an exception that is no `StoreError` from an extension ends the loop.
 - LEASE-18: `done` follows a `handle` that returns; one that raises is logged and its lapse returns to a worker when its claim runs out.
 - LEASE-19: Each `handle` runs in a trace of its own, which ends with it.
-- LEASE-20: An outage or a refusal of Redis is ridden out with the back-off of the wake channel's following; `serve_lapses` ends only when cancelled.
+- LEASE-20: An outage or a refusal of Redis is ridden out with the back-off of the wake channel's following; `serve_lapses` ends only when cancelled (limit: LEASE-31).
 - LEASE-24: The sweep moves expired leases into the lapse queue in bounded batches, again until one is short, so no script call blocks Redis for long however many leases expired together.
 - LEASE-25: A failed extension is tried again at the next tick; a refused one stops and marks the claim lost, and the handling line says so with `claim_kept`.
 - LEASE-26: A claim lost before its `handle` starts gets neither `handle` nor `done`: its lapse stays with whatever ended the claim.
@@ -276,6 +291,10 @@ Ruled by the operator.
 
 - LOCK-8: A `LockState(liveness, generation, remaining)`, read in one script. ALIVE while held, with the holder's `generation` and the `remaining` time; GONE when free; UNKNOWN until `lasts` have passed since the epoch when Redis may have lost the lock.
 
+Decided by the head.
+
+- LOCK-25: A lock that is ALIVE has `generation` None when its generation is missing or is no text in the client's encoding, and `remaining` None when the time left fits no `timedelta`, each on its own; only the expiry decides ALIVE.
+
 ### `locks.keys`, `locks.lasts`
 
 Decided by the head.
@@ -332,11 +351,11 @@ The exception of `held`, with no fields: its lock is not the block's any more, a
 
 ### `LeaseState(liveness, generation, remaining)`
 
-The result of `leases.state` for one holder: `generation` and `remaining` are None unless ALIVE.
+The result of `leases.state` for one holder: `generation` and `remaining` are None unless ALIVE, and while ALIVE as LEASE-28 says.
 
 ### `LockState(liveness, generation, remaining)`
 
-The result of `locks.state`: `generation` and `remaining` are None unless ALIVE.
+The result of `locks.state`: `generation` and `remaining` are None unless ALIVE, and while ALIVE as LOCK-25 says.
 
 ### `LeaseKeys`
 
@@ -405,6 +424,10 @@ Decided by the head.
 Ruled by the operator.
 
 - LUA-6: Reads a lock without changing it, apart from creating the epoch when absent. `keys` has the fields `epoch`, `expiry` and `generation` (`locks.keys`); `lasts_ms` is `locks.lasts` in ms. Returns `{'held', generation, expires_ms}` while a live lock holds `name`, `{'unknown'}` while it is absent and `lasts_ms` have not passed since the epoch, and nil when it is free. `if tandem.lock_state(...) then` therefore refuses unless the lock is free and settled, so a host's admit script reads the lock and writes its own state in one atomic step.
+
+Decided by the head.
+
+- LUA-11: While a lock is `'held'` or a lease `'live'` (LUA-9) and no generation is stored, the reply holds `false` in the generation's place.
 
 ### `tandem.lease_state(keys, holder, lasts_ms)`
 
@@ -579,8 +602,8 @@ Decided by the head.
 
 | ID | Event | Logger | Level | Fields |
 |---|---|---|---|---|
-| LOG-4 | `lease_state_read.ended`, `lease_roster_read.ended` | `tandem.leases` | info; error when it failed | `outcome`, `duration_ms`, `lease_family`; `error_type` when failed |
-| LOG-5 | `lock_acquisition.ended`, `lock_extension.ended`, `lock_release.ended`, `lock_state_read.ended` | `tandem.locks` | info; error when it failed; a warning as LOG-42 says | `outcome`, `duration_ms`, `lock_family`; `error_type` when failed; `reason` as LOG-40 says |
+| LOG-4 | `lease_state_read.ended`, `lease_roster_read.ended` | `tandem.leases` | info; warning when it met a value that is missing or unreadable (LEASE-28, LEASE-29); error when it failed | `outcome`, `duration_ms`, `lease_family`; `error_type` when failed; `unreadable_count` with that warning, the holders it met so |
+| LOG-5 | `lock_acquisition.ended`, `lock_extension.ended`, `lock_release.ended`, `lock_state_read.ended` | `tandem.locks` | info; error when it failed; a warning as LOG-42 and LOG-45 say | `outcome`, `duration_ms`, `lock_family`; `error_type` when failed; `reason` as LOG-40 says; `unreadable_count` as LOG-45 says |
 | LOG-6 | `slot_take.ended`, `slot_release.ended` | `tandem.slots` | info; error when it failed | `outcome`, `duration_ms`, `slot_family`; `error_type` when failed. A None or False answer is `ok`; no line carries a pool or a token |
 | LOG-8 | `lease_keeping.ended`, a background run of renewals of `kept` that fails: its first failed renewal, then the first renewal that succeeds after the run | `tandem.leases` | warning for the first failure, info for the recovery | `outcome`, `duration_ms`, `lease_family`, `holder_id`; `reason` (`outage` or `refused`) when failed; `failed_run_count` at the recovery, which counts the run; the run is per `kept` block |
 | LOG-9 | `lease_end.failed`, the end at the exit of `kept` failed after a cancellation | `tandem.leases` | error | `error_type`, `lease_family`, `holder_id`; `reason` (`outage` or `refused`) when the failure is a `StoreError` |
@@ -596,6 +619,8 @@ Decided by the head.
 | LOG-33 | `lock_keeping.ended`, a background run of extensions of `held` that fails: its first failed extension, then the first extension that succeeds after the run | `tandem.locks` | warning for the first failure, info for the recovery | `outcome`, `duration_ms`, `lock_family`; `reason` (`outage` or `refused`) when failed; `failed_run_count` at the recovery, which counts the run; the run is per `held` block |
 | LOG-34 | `lock.lost`, the first extension of `held` after its entry that returned False, or the run-out of its extensions (LOCK-15) | `tandem.locks` | warning | `lock_family` |
 | LOG-35 | `lock_release.failed`, the release at the exit of `held` failed after a cancellation | `tandem.locks` | error | `error_type`, `lock_family`; `reason` (`outage` or `refused`) when the failure is a `StoreError` |
+| LOG-43 | `lapse_entry.dropped`, once per claim that dropped lapses (LEASE-30), also when a later removal of that claim failed | `tandem.leases` | warning | `dropped_count`, `lease_family` |
+| LOG-44 | `deadline_entry.dropped`, once per claim that dropped keys (DEADLINE-31), also when a later removal of that claim failed | `tandem.deadlines` | warning | `dropped_count`, `deadline_kind` |
 
 - LOG-19: A `kept` writes `lease_renewal.ended` for its first renewal only: its
   background renewals write `lease_keeping.ended` only for the first failure of a run and its recovery.
@@ -613,7 +638,8 @@ Decided by the head.
 - LOG-20: A refusal that reaches the host as `StoreError` out of the entry of `following` writes no line:
   the host's layer logs it.
 - LOG-23: A lapse or a due key is delivered at least once, so a replay writes a second `lapse_handling.ended` or `deadline_handling.ended`; a claim lost before its turn writes none.
-- LOG-37: `lapse_count` and `deadline_count` count the keys claimed in the round, one lost before its turn included; `failed_count` counts the handlers that raised.
+- LOG-45: `lock_state_read.ended` is a warning with `unreadable_count` 1 when it met a missing or unreadable value (LOCK-25).
+- LOG-37: `lapse_count` and `deadline_count` count the keys claimed in the round, one lost before its turn included and a dropped one (DEADLINE-31) not; `failed_count` counts the handlers that raised.
 - LOG-27: Each `handle` runs inside its `lapse_handling.ended` or `deadline_handling.ended` step, so under logline
   v1.9.0 or later a step the handler opens names that step's span as its parent, and `lapse_handler.failed` or
   `deadline_handler.failed` shares the handling's `trace_id`.

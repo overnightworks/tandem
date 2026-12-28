@@ -9,14 +9,15 @@ from logline.testing import LogStream
 from redis.asyncio import Redis
 
 from tandem import Leases, Liveness
-from tandem.keys import lease_keys
+from tandem.keys import lapse_keys, lease_keys
 from tandem.leases import SWEEP_BATCH
+from tests.support.backends import Backend
 from tests.support.child_process import read_line, start, stop
 from tests.support.deadlines import wait_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, until_gone
 from tests.support.proxy import TcpProxy
 from tests.support.redis_client import typed_redis
-from tests.support.serving import CLAIM_FOR, FAMILY, LASTS, LapseEntry
+from tests.support.serving import CLAIM_FOR, FAMILY, LASTS, LapseEntry, queued_keys
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import within
 
@@ -148,3 +149,42 @@ async def test_a_mass_expiry_is_swept_in_bounded_calls_and_every_lapse_is_handle
     assert 0 < len(holders) - unswept <= SWEEP_BATCH
     assert mass_round[lapse_entry.count_field] == len(holders)
     assert {lapse.holder for lapse in handled.items} == set(holders)
+
+
+@pytest.mark.parametrize(
+    ("holder", "generation"),
+    [(b"\xff", b"a-generation"), (b"pod-b", b"\xff")],
+    ids=["a holder that is not text", "a generation that is not text"],
+)
+async def test_an_expired_lease_it_cannot_read_is_dropped_and_the_one_beside_it_is_handled(
+    backend: Backend,
+    new_leases: Callable[..., Leases],
+    lapse_entry: LapseEntry,
+    key_prefix: str,
+    log_lines: LogStream,
+    holder: bytes,
+    generation: bytes,
+):
+    """Spec: LEASE-30, DEADLINE-31, LOG-37, LOG-43."""
+    client = backend.new_client()
+    leases = new_leases(backend.new_client(), lasts=LASTS, claim_for=CLAIM_FOR)
+    keys = lease_keys(key_prefix, FAMILY)
+    await client.zadd(keys.expiry, {holder: 1, b"pod-a": 2})
+    await client.hset(keys.generation, mapping={holder: generation, b"pod-a": b"gen-a"})
+    handled = Handled()
+
+    async with serving(leases, handled) as task:
+        await handled.received()
+        (round_line,) = await within(log_lines.await_for("lapse_round.ended", logger=_LOGGER))
+        await lapse_entry.settle(client, leases)
+        assert not task.done()
+
+    assert [(lapse.holder, lapse.generation) for lapse in handled.items] == [("pod-a", "gen-a")]
+    assert round_line["lapse_count"] == 1
+    dropped = log_lines.events("lapse_entry.dropped", logger=_LOGGER)
+    assert [(line["level"], line["dropped_count"], line["lease_family"]) for line in dropped] == [
+        ("warning", 1, FAMILY)
+    ]
+    assert await client.zcard(keys.expiry) == 0
+    assert await client.hlen(keys.generation) == 0
+    assert await queued_keys(client, lapse_keys(key_prefix, FAMILY)) == set()

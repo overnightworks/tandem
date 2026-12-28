@@ -24,7 +24,7 @@ from tandem.keeping import (
 )
 from tandem.keys import LockKeys, lock_keys
 from tandem.script import ScriptFamily, fresh_token
-from tandem.spans import checked_every, checked_span, milliseconds
+from tandem.spans import checked_every, checked_span, milliseconds, readable_span
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -111,8 +111,8 @@ return state
 @dataclass(frozen=True)
 class LockState:
     liveness: Liveness  # ALIVE held, GONE free, UNKNOWN absent but possibly lost to a restart
-    generation: str | None  # the holder's, while ALIVE
-    remaining: timedelta | None  # until the lock expires, while ALIVE
+    generation: str | None  # the holder's, while ALIVE and readable
+    remaining: timedelta | None  # until the lock expires, while ALIVE and it fits a timedelta
 
 
 class LockLost(Exception):
@@ -351,19 +351,23 @@ class Locks:
 
     async def state(self, name: str) -> LockState:
         """Whether `name` is held (ALIVE), free (GONE), or unsettled after a restart (UNKNOWN)."""
-        async with self._step("lock_state_read.ended"):
+        async with self._step("lock_state_read.ended") as timer:
             reply = await self._scripts.run(_STATE, name)
-        if reply is None:
-            return LockState(Liveness.GONE, None, None)
-        _, *held = cast(list[object], reply)
-        if not held:
-            return LockState(Liveness.UNKNOWN, None, None)
-        generation, remaining_ms = held
-        return LockState(
-            Liveness.ALIVE,
-            self._scripts.text(generation),
-            timedelta(milliseconds=cast(int, remaining_ms)),
-        )
+            if reply is None:
+                return LockState(Liveness.GONE, None, None)
+            _, *held = cast(list[object], reply)
+            if not held:
+                return LockState(Liveness.UNKNOWN, None, None)
+            generation, remaining_ms = held
+            state = LockState(
+                Liveness.ALIVE,
+                self._scripts.readable_text(generation),
+                readable_span(cast(int, remaining_ms)),
+            )
+            if state.generation is None or state.remaining is None:
+                timer.degraded()
+                timer.add(unreadable_count=1)
+            return state
 
     def _fields(self) -> dict[str, str]:
         return {"lock_family": self._family}
