@@ -1,0 +1,8 @@
+claim_id = "4eb13a3bb45045d4a8ab852beeeacfcd"
+agent = "Claude 9a6655ea-ac31-4b51-a982-cba67df2f553"
+role = "builder"
+base = "9167caad1bafffdb0d8e46d74d34532546fac9c5"
+branch = "claude/issue-270-garbled-lease-entry"
+scope = ["docs/ARCHITECTURE.md", "docs/reference.md", "src/tandem/deadlines.py", "src/tandem/leases.py", "src/tandem/locks.py", "src/tandem/script.py", "src/tandem/spans.py", "tests/support/serving.py", "tests/test_deadlines_claim.py", "tests/test_deadlines_serve_shared.py", "tests/test_leases_logging.py", "tests/test_leases_renew.py", "tests/test_leases_serve.py", "tests/test_leases_state.py", "tests/test_locks_acquire.py", "tests/test_locks_logging.py", "tests/test_spans.py"]
+opened_commit = "ff6b89ed1e6d276024a84534c0527f779c4f6543"
+whole_reason = "One rule for unreadable entries across the readers and the queue they share, with its tests and documents."
