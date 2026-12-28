@@ -2,7 +2,8 @@
 
 ## Commands
 
-- `scripts/run_static_checks.sh`: every static check of CI's `checks` job, from any directory; it stops at the first failure.
+- `scripts/run_static_checks.sh`: every static check of CI's `checks` job but the types, from any directory; it stops at the first failure.
+- `uv run pyright` and `uv run pyright --verifytypes tandem --ignoreexternal`: the types, which CI's `checks` job checks in two steps of its own.
 - `quality check`: runs the gate's rules locally at the release `.github/workflows/ci.yml` pins; needs an installed quality that runs as the pinned release.
 - `scripts/run_redis_tests.sh <pytest argument>...`: the tests against throwaway Redis containers, for example `scripts/run_redis_tests.sh tests/test_wake_basic.py`; it waits for a low load and removes its containers and an image it pulled when it ends. CI runs the suite through it. Run only the modules that prove a change, with `PYTEST_XDIST_AUTO_NUM_WORKERS=4`.
 - `scripts/regenerate_build_constraints.sh`: regenerates `.github/requirements-build.txt` after a change to the setuptools floor in `[build-system]` of `pyproject.toml`.
