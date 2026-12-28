@@ -32,8 +32,9 @@ def extension_interval(claim_for: timedelta) -> float:
 
 
 def unreadable_entries(count: int) -> list[bytes]:
-    """`count` queue keys that are no text in a UTF-8 client's encoding."""
-    return [b"\xff%d" % number for number in range(count)]
+    """`count` queue keys that are no text in a UTF-8 client's encoding; each spells `garbled`,
+    so a line that carried one in any textual form would show it."""
+    return [b"\xffgarbled-%d" % number for number in range(count)]
 
 
 async def seed_due(client: Redis, keys: DeadlineKeys, *entries: bytes) -> None:

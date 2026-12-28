@@ -172,6 +172,7 @@ async def test_claim_due_drops_every_due_key_it_cannot_read_and_returns_what_els
 
     assert [due.key for due in claimed] == good
     assert _dropped_counts(log_lines) == [8, 8]
+    log_lines.assert_no_secret("garbled", logger_prefix="tandem.")
     assert await queued_keys(client, deadlines.keys) == {key.encode() for key in good}
 
 

@@ -813,6 +813,7 @@ async def test_unreadable_keys_due_before_a_good_one_leave_it_to_the_first_round
     for line in dropped:
         assert line["level"] == "warning"
         assert {name: line[name] for name in entry.scope} == entry.scope
+    log_lines.assert_no_secret("garbled", logger_prefix="tandem.")
     assert await queued_keys(client, entry.queue_keys) == set()
 
 
