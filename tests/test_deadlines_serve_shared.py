@@ -834,6 +834,22 @@ async def test_a_round_that_only_dropped_writes_no_round_line[Structure, Item](
     assert first[entry.count_field] == 1
 
 
+async def test_the_keys_that_one_claim_drops_are_counted_on_one_line[Structure, Item](
+    entry: ServingEntry[Structure, Item],
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogStream,
+):
+    """Spec: LOG-43, LOG-44."""
+    client = make_client(redis_url)
+    await seed_due(client, entry.queue_keys, *unreadable_entries(2))
+
+    async with entry.serving(entry.plain(client), entry.handler()):
+        (line, *_) = await within(log_lines.await_for(entry.dropped_event, logger=entry.logger))
+
+    assert line["dropped_count"] == 2
+
+
 async def test_a_drop_that_redis_refuses_fails_the_round_and_the_loop_goes_on_and_loses_nothing[
     Structure,
     Item,
