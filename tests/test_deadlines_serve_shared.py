@@ -796,6 +796,32 @@ async def test_a_serving_loop_whose_client_decodes_responses_ends_on_a_key_that_
     assert isinstance(failure, UnicodeDecodeError)
 
 
+@pytest.mark.parametrize("encoding_errors", ["replace", "ignore"])
+async def test_a_serving_loop_whose_client_decodes_lossily_handles_an_unreadable_key_again[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    encoding_errors: str,
+):
+    """Spec: LEASE-32."""
+    client = make_client(redis_url)
+    (unreadable,) = unreadable_entries(1)
+    await seed_due(client, entry.queue_keys, unreadable)
+    structure = entry.plain(make_client(redis_url, encoding_errors=encoding_errors))
+    handler = entry.handler()
+
+    async with entry.serving(structure, handler):
+        first, second, *_ = await handler.received(2)
+
+    mangled = entry.due_of(first).key
+    assert mangled.encode() != unreadable
+    assert entry.due_of(second).key == mangled
+    assert await queued_keys(client, entry.queue_keys) == {unreadable}
+
+
 # So long that only the first round of a loop can run within a test's bound.
 _ONE_ROUND = timedelta(hours=1)
 
