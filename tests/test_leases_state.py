@@ -216,20 +216,22 @@ async def test_a_live_holder_reads_alive_with_none_for_what_is_missing_or_unread
     client = backend.new_client()
     leases = new_leases(backend.new_client(), lasts=LONG_LASTS)
     good = await leases.renew("good")
-    await leases.renew("pod-a")
     keys = lease_keys(key_prefix, "owner")
-    await store_hold(client, keys, "pod-a", generation=generation, expiry_ms=expiry_ms)
+    for holder in ("pod-a", "pod-b"):
+        await leases.renew(holder)
+        await store_hold(client, keys, holder, generation=generation, expiry_ms=expiry_ms)
     before = await stored_holds(client, keys)
 
-    states = await leases.state(["pod-a", "good"])
+    states = await leases.state(["pod-a", "pod-b", "good"])
 
-    assert states["pod-a"].liveness is Liveness.ALIVE
-    assert states["pod-a"].generation == read
-    assert (states["pod-a"].remaining is not None) is has_remaining
+    for holder in ("pod-a", "pod-b"):
+        assert states[holder].liveness is Liveness.ALIVE
+        assert states[holder].generation == read
+        assert (states[holder].remaining is not None) is has_remaining
     assert states["good"].generation == good.generation
     assert states["good"].remaining is not None
     (line,) = log_lines.events("lease_state_read.ended", logger="tandem.leases")
-    assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 1)
+    assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 2)
     assert await stored_holds(client, keys) == before
 
 

@@ -220,13 +220,14 @@ async def test_live_leaves_out_a_holder_that_is_not_text_and_names_the_rest(
     leases = new_leases(backend.new_client())
     await leases.renew("pod-a")
     keys = lease_keys(key_prefix, "owner")
-    await client.zadd(keys.expiry, {b"\xffgarbled": 1e17})
-    await client.hset(keys.generation, b"\xffgarbled", "a-generation")
+    for holder in (b"\xffgarbled-a", b"\xffgarbled-b"):
+        await client.zadd(keys.expiry, {holder: 1e17})
+        await client.hset(keys.generation, holder, "a-generation")
     before = await stored_holds(client, keys)
 
     assert await leases.live() == Roster(holders=frozenset({"pod-a"}), settled=True)
 
     (line,) = log_lines.events("lease_roster_read.ended", logger="tandem.leases")
-    assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 1)
+    assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 2)
     log_lines.assert_no_secret("garbled", logger_prefix="tandem.")
     assert await stored_holds(client, keys) == before
