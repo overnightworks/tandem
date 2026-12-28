@@ -1,0 +1,7 @@
+claim_id = "9dbb10680c3a4ae8845a3e39c5c52e1c"
+agent = "Claude 9a6655ea-ac31-4b51-a982-cba67df2f553"
+role = "builder"
+base = "01db85b7e84f37f5a8e2c7c55ce48e088cdcbd51"
+branch = "dependabot/uv/import-linter-2.18"
+scope = ["uv.lock"]
+opened_commit = "7b42f3652468b6dccfad1eabf1015b4ee6ea9299"
