@@ -171,7 +171,7 @@ async def test_claim_due_drops_every_due_key_it_cannot_read_and_returns_what_els
     claimed = await deadlines.claim_due(limit=8)
 
     assert [due.key for due in claimed] == good
-    assert sum(_dropped_counts(log_lines)) == 16
+    assert _dropped_counts(log_lines) == [8, 8]
     assert await queued_keys(client, deadlines.keys) == {key.encode() for key in good}
 
 
