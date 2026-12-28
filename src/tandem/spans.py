@@ -1,4 +1,5 @@
-"""Spans: the checks and the Redis millisecond form of the `timedelta`s a host passes."""
+"""Spans: the checks and the Redis millisecond form of the `timedelta`s a host passes, and the
+`timedelta` of the milliseconds a reply holds."""
 
 from datetime import timedelta
 from typing import cast
@@ -24,3 +25,11 @@ def checked_span(value: timedelta, *, argument: str) -> timedelta:
 def milliseconds(span: timedelta) -> int:
     whole, remainder = divmod(span, _MILLISECOND)
     return whole + bool(remainder)
+
+
+def readable_span(reply_ms: int) -> timedelta | None:
+    """The `timedelta` of a reply's milliseconds, None when they fit none."""
+    try:
+        return timedelta(milliseconds=reply_ms)
+    except OverflowError:
+        return None

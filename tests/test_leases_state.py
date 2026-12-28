@@ -3,12 +3,19 @@ from collections.abc import Callable, Sequence
 from datetime import timedelta
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 
-from tandem import Leases, LeaseState, Liveness
-from tandem.keys import lease_keys
+from tandem import Leases, LeaseState, Liveness, Script
+from tandem.keys import LeaseKeys, LockKeys, lease_keys, lock_keys
 from tests.support.backends import Backend
-from tests.support.leases import liveness_of, until_gone
+from tests.support.leases import (
+    UNREADABLE_HOLDS,
+    liveness_of,
+    store_hold,
+    stored_holds,
+    until_gone,
+)
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import within
 
@@ -192,3 +199,96 @@ async def test_many_holders_read_in_one_round_trip_each_by_its_own_liveness(
     assert states["alive"].liveness is Liveness.ALIVE
     assert states["ended"] == LeaseState(Liveness.GONE, None, None)
     assert states["never"] == LeaseState(Liveness.GONE, None, None)
+
+
+@pytest.mark.parametrize(("generation", "expiry_ms", "read", "has_remaining"), UNREADABLE_HOLDS)
+async def test_a_live_holder_reads_alive_with_none_for_what_is_missing_or_unreadable(
+    backend: Backend,
+    new_leases: Callable[..., Leases],
+    key_prefix: str,
+    log_lines: LogStream,
+    generation: bytes | None,
+    expiry_ms: float | None,
+    read: str | None,
+    has_remaining: bool,
+):
+    """Spec: LEASE-28, LOG-4."""
+    client = backend.new_client()
+    leases = new_leases(backend.new_client(), lasts=LONG_LASTS)
+    good = await leases.renew("good")
+    await leases.renew("pod-a")
+    keys = lease_keys(key_prefix, "owner")
+    await store_hold(client, keys, "pod-a", generation=generation, expiry_ms=expiry_ms)
+    before = await stored_holds(client, keys)
+
+    states = await leases.state(["pod-a", "good"])
+
+    assert states["pod-a"].liveness is Liveness.ALIVE
+    assert states["pod-a"].generation == read
+    assert (states["pod-a"].remaining is not None) is has_remaining
+    assert states["good"].generation == good.generation
+    assert states["good"].remaining is not None
+    (line,) = log_lines.events("lease_state_read.ended", logger="tandem.leases")
+    assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 1)
+    assert await stored_holds(client, keys) == before
+
+
+# Real Redis only: fakeredis fails inside its script engine on an infinite reply.
+async def test_a_live_holder_with_an_infinite_expiry_reads_alive_without_remaining(
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    new_leases: Callable[..., Leases],
+    key_prefix: str,
+    log_lines: LogStream,
+):
+    """Spec: LEASE-28, LOG-4."""
+    client = make_client(redis_url)
+    leases = new_leases(client, lasts=LONG_LASTS)
+    renewal = await leases.renew("pod-a")
+    await client.zadd(lease_keys(key_prefix, "owner").expiry, {"pod-a": float("inf")})
+
+    state = (await leases.state(["pod-a"]))["pod-a"]
+
+    assert state == LeaseState(Liveness.ALIVE, renewal.generation, None)
+    (line,) = log_lines.events("lease_state_read.ended", logger="tandem.leases")
+    assert (line["level"], line["unreadable_count"]) == ("warning", 1)
+
+
+async def test_a_client_that_decodes_responses_raises_on_an_entry_that_is_not_text(
+    backend: Backend, new_leases: Callable[..., Leases], key_prefix: str
+):
+    """Spec: LEASE-31."""
+    keys = lease_keys(key_prefix, "owner")
+    await backend.new_client().zadd(keys.expiry, {b"\xff": float("inf")})
+    leases = new_leases(backend.new_client(decode_responses=True))
+
+    with pytest.raises(UnicodeDecodeError):
+        await leases.live()
+
+
+@pytest.mark.parametrize(
+    ("function", "keys_of", "label"),
+    [("lease_state", lease_keys, b"live"), ("lock_state", lock_keys, b"held")],
+    ids=["a lease", "a lock"],
+)
+async def test_a_hosts_script_reads_false_for_the_missing_generation_of_a_live_hold(
+    backend: Backend,
+    key_prefix: str,
+    function: str,
+    keys_of: Callable[[str, str], LeaseKeys | LockKeys],
+    label: bytes,
+):
+    """Spec: LUA-11."""
+    client = backend.new_client()
+    keys = keys_of(key_prefix, "owner")
+    await client.zadd(keys.expiry, {"pod-a": 1e17})
+    script = Script(
+        client,
+        "local keys = {epoch = KEYS[1], expiry = KEYS[2], generation = KEYS[3]}\n"
+        f"local state = tandem.{function}(keys, 'pod-a', ARGV[1])\n"
+        "return {state[1], state[2] == false}",
+    )
+
+    reply = await script.run([keys.epoch, keys.expiry, keys.generation], [1])
+
+    assert reply == [label, 1]

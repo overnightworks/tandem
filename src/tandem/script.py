@@ -52,3 +52,11 @@ class ScriptFamily:
 
     def text(self, value: object) -> str:
         return self._redis.get_encoder().decode(value, force=True)
+
+    def readable_text(self, value: object) -> str | None:
+        """`text` of a value another process may have written: None when the reply holds none, or
+        bytes that are no text in the client's encoding."""
+        try:
+            return self.text(value)
+        except UnicodeDecodeError:
+            return None

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
+from logline.testing import LogStream
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
@@ -11,7 +12,7 @@ from tandem import Leases, Liveness, Renewal, Roster
 from tandem.keys import lease_keys
 from tests.support.backends import Backend
 from tests.support.deadlines import redis_ms, until_redis_ms
-from tests.support.leases import Handled, liveness_of, serving, until_gone
+from tests.support.leases import Handled, liveness_of, serving, stored_holds, until_gone
 from tests.support.proxy import TcpProxy
 from tests.support.strings import ANY_STRINGS
 from tests.support.waiting import until
@@ -205,3 +206,26 @@ async def test_live_reads_the_renewed_holders_settled_and_drops_an_ended_one(
     await leases.end("pod-b", renewal.generation)
 
     assert await leases.live() == Roster(holders=frozenset({"pod-a"}), settled=True)
+
+
+async def test_live_leaves_out_a_holder_that_is_not_text_and_names_the_rest(
+    backend: Backend,
+    new_leases: Callable[..., Leases],
+    settled_epoch: None,
+    key_prefix: str,
+    log_lines: LogStream,
+):
+    """Spec: LEASE-29, LOG-4."""
+    client = backend.new_client()
+    leases = new_leases(backend.new_client())
+    await leases.renew("pod-a")
+    keys = lease_keys(key_prefix, "owner")
+    await client.zadd(keys.expiry, {b"\xff": 1e17})
+    await client.hset(keys.generation, b"\xff", "a-generation")
+    before = await stored_holds(client, keys)
+
+    assert await leases.live() == Roster(holders=frozenset({"pod-a"}), settled=True)
+
+    (line,) = log_lines.events("lease_roster_read.ended", logger="tandem.leases")
+    assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 1)
+    assert await stored_holds(client, keys) == before

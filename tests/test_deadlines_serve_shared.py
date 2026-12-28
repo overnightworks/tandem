@@ -1,7 +1,8 @@
 """What `serve_due` and `serve_lapses` share through the one serving loop, proved over both."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import NoReturn, cast
 
 import pytest
@@ -18,6 +19,7 @@ from tests.support.deadlines import (
 )
 from tests.support.log_fields import field
 from tests.support.proxy import TcpProxy
+from tests.support.redis_client import typed_redis
 from tests.support.serving import (
     CLAIM_FOR,
     LONG_CLAIM_FOR,
@@ -26,6 +28,9 @@ from tests.support.serving import (
     LapseEntry,
     ServingEntry,
     extension_interval,
+    queued_keys,
+    seed_due,
+    unreadable_entries,
 )
 from tests.support.store_failures import StoreFailure
 from tests.support.waiting import elapsed, within
@@ -775,3 +780,91 @@ async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the
         failure = await ended(task)
 
     assert isinstance(failure, RuntimeError)
+
+
+# So long that only the first round of a loop can run within a test's bound.
+_ONE_ROUND = timedelta(hours=1)
+
+
+async def test_unreadable_keys_due_before_a_good_one_leave_it_to_the_first_round[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogStream,
+):
+    """Spec: DEADLINE-32, DEADLINE-33, LEASE-30, LOG-37, LOG-43, LOG-44."""
+    client = make_client(redis_url)
+    await seed_due(client, entry.queue_keys, *unreadable_entries(16), entry.queued(NAME))
+    structure = entry.plain(make_client(redis_url))
+    handler = entry.handler()
+
+    async with entry.serving(structure, handler, every=_ONE_ROUND):
+        (item,) = await handler.received()
+        (round_line,) = await within(log_lines.await_for(entry.round_event, logger=entry.logger))
+        await entry.settle(client, structure)
+
+    assert entry.name_of(item) == NAME
+    assert (round_line[entry.count_field], round_line["failed_count"]) == (1, 0)
+    dropped = log_lines.events(entry.dropped_event, logger=entry.logger)
+    assert sum(field(line, "dropped_count", int) for line in dropped) == 16
+    for line in dropped:
+        assert line["level"] == "warning"
+        assert {name: line[name] for name in entry.scope} == entry.scope
+    assert await queued_keys(client, entry.queue_keys) == set()
+
+
+async def test_a_round_that_only_dropped_writes_no_round_line[Structure, Item](
+    entry: ServingEntry[Structure, Item],
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogStream,
+):
+    """Spec: DEADLINE-31, LOG-37, LOG-29, LOG-11, LOG-26."""
+    client = make_client(redis_url)
+    await seed_due(client, entry.queue_keys, *unreadable_entries(1))
+
+    async with entry.serving(entry.plain(client), entry.handler()):
+        await within(log_lines.await_for(entry.dropped_event, logger=entry.logger))
+        await entry.make_due(client)
+        (first, *_) = await within(log_lines.await_for(entry.round_event, logger=entry.logger))
+
+    assert first[entry.count_field] == 1
+
+
+async def test_a_drop_that_redis_refuses_fails_the_round_and_the_loop_goes_on_and_loses_nothing[
+    Structure,
+    Item,
+](
+    entry: ServingEntry[Structure, Item],
+    url_denying: Callable[[str], Awaitable[str]],
+    observer: Redis,
+    key_prefix: str,
+    redis_url: str,
+    make_client: Callable[..., Redis],
+    log_lines: LogStream,
+):
+    """Spec: DEADLINE-34, DEADLINE-25, LEASE-20."""
+    client = make_client(redis_url)
+    (unreadable,) = unreadable_entries(1)
+    await seed_due(client, entry.queue_keys, unreadable, entry.queued(NAME))
+    # The drop reads the claim's token with HGET, which the claim does not use.
+    structure = entry.plain(make_client(await url_denying("hget")))
+    handler = entry.handler()
+
+    async with entry.serving(structure, handler) as task:
+        (failure, *_) = await within(log_lines.await_for(entry.round_event, logger=entry.logger))
+        assert handler.items == []
+        assert await queued_keys(client, entry.queue_keys) == {unreadable, entry.queued(NAME)}
+        await typed_redis(observer).acl_setuser(key_prefix, enabled=True, commands=["+hget"])
+        (item,) = await handler.received()
+        await entry.settle(client, structure)
+        assert not task.done()
+
+    assert (failure["level"], failure["reason"]) == ("warning", "refused")
+    assert entry.name_of(item) == NAME
+    dropped = log_lines.events(entry.dropped_event, logger=entry.logger)
+    assert [line["dropped_count"] for line in dropped] == [1]
+    assert await queued_keys(client, entry.queue_keys) == set()

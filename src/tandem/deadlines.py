@@ -119,8 +119,16 @@ class DeadlineQueue:
     """The deadline transitions over any three keys; `Deadlines` names them by `kind`, `Leases`
     uses them for its lapse queue."""
 
-    def __init__(self, redis: Client, keys: DeadlineKeys, claim_for: timedelta) -> None:
+    def __init__(
+        self,
+        redis: Client,
+        keys: DeadlineKeys,
+        claim_for: timedelta,
+        report_dropped: Callable[[int], None],
+    ) -> None:
+        """`report_dropped` writes the owner's line for the number of keys one claim dropped."""
         self._keys = keys
+        self._report_dropped = report_dropped
         self._claim_for = checked_span(claim_for, argument="claim_for")
         self._scripts = ScriptFamily(redis, _key_names(keys))
 
@@ -155,15 +163,49 @@ class DeadlineQueue:
         return await self._scripts.run(_CANCEL, key) == 1
 
     async def claim_due(self, *, limit: int) -> list[Due]:
-        """Claim up to `limit` due keys or keys whose claim expired, each under a fresh token."""
+        """Claim up to `limit` due keys or keys whose claim expired, each under a fresh token.
+
+        A claimed key that is no text in the client's encoding is dropped as `done` drops it, and
+        the claim is made again while it found only such keys: an empty list means nothing was due.
+        """
         if limit < 1:
             raise ValueError(f"limit must be at least 1, got {limit!r}")
+        while True:
+            claimed = await self._claim(limit)
+            readable: list[Due] = []
+            unreadable: list[tuple[bytes | str, str]] = []
+            for raw_key, token in claimed:
+                key = self._scripts.readable_text(raw_key)
+                if key is None:
+                    unreadable.append((raw_key, token))
+                else:
+                    readable.append(Due(key=key, claim=token))
+            await self._drop(unreadable)
+            if readable or not claimed:
+                return readable
+
+    async def _claim(self, limit: int) -> list[tuple[bytes | str, str]]:
+        """One claim: each key as Redis holds it, with the claim's token."""
         tokens = [fresh_token() for _ in range(limit)]
-        reply = await self._scripts.run(_CLAIM_DUE, limit, milliseconds(self._claim_for), *tokens)
-        pairs = [self._scripts.text(item) for item in cast(list[object], reply)]
+        reply = cast(
+            list[bytes | str],
+            await self._scripts.run(_CLAIM_DUE, limit, milliseconds(self._claim_for), *tokens),
+        )
         return [
-            Due(key=key, claim=token) for key, token in zip(pairs[::2], pairs[1::2], strict=True)
+            (key, self._scripts.text(token))
+            for key, token in zip(reply[::2], reply[1::2], strict=True)
         ]
+
+    async def _drop(self, entries: list[tuple[bytes | str, str]]) -> None:
+        """Finish the claim of each of `entries`, and report how many even when one fails."""
+        dropped = 0
+        try:
+            for key, token in entries:
+                await self._scripts.run(_DONE, key, token)
+                dropped += 1
+        finally:
+            if dropped:
+                self._report_dropped(dropped)
 
     async def extend(self, due: Due) -> bool:
         """Hold the claim for another `claim_for`; False once its token is gone or it expired."""
@@ -182,8 +224,14 @@ class Deadlines(DeadlineQueue):
         `key_prefix` and `kind` are each one segment (`checked_segment`); the claim's length must be
         positive.
         """
-        super().__init__(redis, deadline_keys(key_prefix, kind), claim_for)
+        super().__init__(redis, deadline_keys(key_prefix, kind), claim_for, self._log_dropped)
         self._kind = kind
+
+    def _log_dropped(self, dropped: int) -> None:
+        logger.warning(
+            "deadline_entry.dropped",
+            extra={"dropped_count": dropped, "deadline_kind": self._kind},
+        )
 
     async def serve_due(
         self,

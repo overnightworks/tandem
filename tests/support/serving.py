@@ -6,15 +6,14 @@ import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from redis.asyncio import Redis
 
 from tandem import Client, Deadlines, Due, Lapse, Leases
-from tandem.keys import deadline_keys, lapse_keys
-from tests.support import deadlines as deadline_support
+from tandem.keys import DeadlineKeys, deadline_keys, lapse_keys
 from tests.support import leases as lease_support
-from tests.support.deadlines import Handler, state_of
+from tests.support.deadlines import SERVING_EVERY, Handler, running, state_of
 from tests.support.leases import until_gone
 from tests.support.redis_client import typed_redis
 from tests.support.waiting import until, until_expiry_moved
@@ -32,6 +31,28 @@ def extension_interval(claim_for: timedelta) -> float:
     return claim_for.total_seconds() / 3
 
 
+def unreadable_entries(count: int) -> list[bytes]:
+    """`count` queue keys that are no text in a UTF-8 client's encoding."""
+    return [b"\xff%d" % number for number in range(count)]
+
+
+async def seed_due(client: Redis, keys: DeadlineKeys, *entries: bytes) -> None:
+    """Make `entries` due in a queue, in this order and before anything the test sets."""
+    await client.zadd(keys.due, {entry: score for score, entry in enumerate(entries, 1)})
+
+
+async def queued_keys(client: Redis, keys: DeadlineKeys) -> set[bytes]:
+    """Every key a queue holds in any of its three structures, read by a client that does not
+    decode."""
+    run = typed_redis(client).execute_command
+    replies = (
+        await run("ZRANGE", keys.due, 0, -1),
+        await run("ZRANGE", keys.claimed, 0, -1),
+        await run("HKEYS", keys.claim),
+    )
+    return {key for reply in replies for key in cast(list[bytes], reply)}
+
+
 class ServingEntry[Structure, Item](ABC):
     """What a test of the shared serving loop needs of one entry point."""
 
@@ -39,6 +60,7 @@ class ServingEntry[Structure, Item](ABC):
     handling_event: str
     round_event: str
     failed_event: str
+    dropped_event: str
     count_field: str
     scope: dict[str, str]  # the fields every round line carries
 
@@ -47,13 +69,22 @@ class ServingEntry[Structure, Item](ABC):
 
     @property
     @abstractmethod
-    def claim_key(self) -> str:
-        """The key that holds the claim of the item being served."""
+    def queue_keys(self) -> DeadlineKeys:
+        """The three keys of the queue the loop claims from."""
 
     @property
-    @abstractmethod
+    def claim_key(self) -> str:
+        """The key that holds the claim of the item being served."""
+        return self.queue_keys.claim
+
+    @property
     def claimed_key(self) -> str:
         """The key of the ZSET that holds when each claim runs out."""
+        return self.queue_keys.claimed
+
+    @abstractmethod
+    def queued(self, name: str) -> bytes:
+        """The queue key under which `name` waits to be handled."""
 
     async def until_extended_twice(self, observer: Redis) -> None:
         """Wait until the claim of the item being served, taken for `CLAIM_FOR`, runs out two
@@ -72,7 +103,11 @@ class ServingEntry[Structure, Item](ABC):
 
     @abstractmethod
     def serving(
-        self, structure: Structure, handle: Callable[[Item], Awaitable[None]]
+        self,
+        structure: Structure,
+        handle: Callable[[Item], Awaitable[None]],
+        *,
+        every: timedelta = SERVING_EVERY,
     ) -> contextlib.AbstractAsyncContextManager[asyncio.Task[NoReturn]]: ...
 
     @abstractmethod
@@ -118,6 +153,7 @@ class DueEntry(ServingEntry[Deadlines, Due]):
     handling_event = "deadline_handling.ended"
     round_event = "deadline_round.ended"
     failed_event = "deadline_handler.failed"
+    dropped_event = "deadline_entry.dropped"
     count_field = "deadline_count"
     scope = {"deadline_kind": KIND}
 
@@ -126,20 +162,23 @@ class DueEntry(ServingEntry[Deadlines, Due]):
         self._new_deadlines = new_deadlines
 
     @property
-    def claim_key(self) -> str:
-        return deadline_keys(self._key_prefix, KIND).claim
+    def queue_keys(self) -> DeadlineKeys:
+        return deadline_keys(self._key_prefix, KIND)
 
-    @property
-    def claimed_key(self) -> str:
-        return deadline_keys(self._key_prefix, KIND).claimed
+    def queued(self, name: str) -> bytes:
+        return name.encode()
 
     def plain(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Deadlines:
         return self._new_deadlines(client, kind=KIND, claim_for=claim_for)
 
     def serving(
-        self, structure: Deadlines, handle: Callable[[Due], Awaitable[None]]
+        self,
+        structure: Deadlines,
+        handle: Callable[[Due], Awaitable[None]],
+        *,
+        every: timedelta = SERVING_EVERY,
     ) -> contextlib.AbstractAsyncContextManager[asyncio.Task[NoReturn]]:
-        return deadline_support.serving(structure, handle)
+        return running(structure.serve_due(handle, every=every))
 
     def handler(self, *, hold: bool = False) -> Handler[Due]:
         return Handler[Due](hold=hold)
@@ -174,6 +213,7 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
     handling_event = "lapse_handling.ended"
     round_event = "lapse_round.ended"
     failed_event = "lapse_handler.failed"
+    dropped_event = "lapse_entry.dropped"
     count_field = "lapse_count"
     scope = {"lease_family": FAMILY}
 
@@ -182,20 +222,23 @@ class LapseEntry(ServingEntry[Leases, Lapse]):
         self._new_leases = new_leases
 
     @property
-    def claim_key(self) -> str:
-        return lapse_keys(self._key_prefix, FAMILY).claim
+    def queue_keys(self) -> DeadlineKeys:
+        return lapse_keys(self._key_prefix, FAMILY)
 
-    @property
-    def claimed_key(self) -> str:
-        return lapse_keys(self._key_prefix, FAMILY).claimed
+    def queued(self, name: str) -> bytes:
+        return f"a-generation:{name}".encode()
 
     def plain(self, client: Client, *, claim_for: timedelta = CLAIM_FOR) -> Leases:
         return self._new_leases(client, family=FAMILY, lasts=LASTS, claim_for=claim_for)
 
     def serving(
-        self, structure: Leases, handle: Callable[[Lapse], Awaitable[None]]
+        self,
+        structure: Leases,
+        handle: Callable[[Lapse], Awaitable[None]],
+        *,
+        every: timedelta = SERVING_EVERY,
     ) -> contextlib.AbstractAsyncContextManager[asyncio.Task[NoReturn]]:
-        return lease_support.serving(structure, handle)
+        return running(structure.serve_lapses(handle, every=every))
 
     def handler(self, *, hold: bool = False) -> Handler[Lapse]:
         return lease_support.Handled(hold=hold)

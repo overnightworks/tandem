@@ -104,8 +104,9 @@ Module owners in `tandem`:
   stopped, what a repeating background run writes (its first failure and its recovery), the shielded exit that
   outlives a cancelled caller, what a failed store call at that exit says (`reason_named`, `failure_fields`),
   and `Liveness`. It has no logger; every line stays on its caller's.
-- `deadlines` owns `Deadlines` and `Due`: the deadline scripts and the serving loop over any
-  deadline queue (`serve_due`).
+- `deadlines` owns `Deadlines` and `Due`: the deadline scripts, the serving loop over any
+  deadline queue (`serve_due`) and the drop of a claimed key it cannot read, which each queue's owner logs
+  under its own event.
 - `leases` owns `Leases` and its records: the lease scripts, `kept` and the sweep. Its lapse queue is a
   `DeadlineQueue` of `deadlines`, and `serve_lapses` runs the loop of `deadlines` on it, so a lapse is claimed,
   extended and finished like a deadline. Among the modules only `leases` imports `deadlines`
@@ -117,8 +118,9 @@ Module owners in `tandem`:
   counts holders per pool and reads no epoch.
 - `lua` owns `LUA_KIT`, the one implementation of each transition that the classes and a host's script run;
   `script` owns `Script`, which prepends it, runs by SHA and reloads on `NOSCRIPT`, `ScriptFamily`, which
-  gives a class's scripts their KEYS, their constant start of ARGV and the decoding of a reply, and
-  `fresh_token`; `spans` owns the check of a `timedelta` argument and its form in milliseconds; `client` owns
+  gives a class's scripts their KEYS, their constant start of ARGV and the decoding of a reply (None for
+  what is no text), and `fresh_token`; `spans` owns the check of a `timedelta` argument, its form in
+  milliseconds and the reading of a reply's milliseconds (None when no `timedelta` holds them); `client` owns
   `Client`.
 - `keys` owns every name tandem gives in Redis and the check of a key prefix and a kind.
 - `testing` owns the helpers for a host's tests. The in-memory wake channel extends `wake`'s one base of
@@ -196,7 +198,12 @@ A library in the host's environment, installed by a pinned git tag; nothing of t
 
 **Trust.** The host, its Redis and the other pods of the app are trusted; Redis's own ACL decides who may
 publish and subscribe. The channel carries addresses, never contents: whoever can publish can make every
-pod re-read, and nothing more.
+pod re-read, and nothing more. A host gives a process it trusts less a `key_prefix` of its own, because every
+lease and lock family of one prefix shares the epoch. On a client that does not decode responses, what such a
+process writes there never ends a serving loop, and `live` and `state` answer it with nothing worse than
+`StoreError`. It can still lie about its holders, keep or end their leases, drop their lapses, fill the
+family, hold back its handling for as long as it keeps writing, and make every call on that prefix fail with
+`StoreError`. No trusted process holds a lease, lock or slot there.
 
 **Failure.** Every failure of Redis is a `StoreError` that says whether it was an outage or a refusal. The
 serving loops ride out both as failed rounds with a back-off and end only when cancelled; `kept` and `held`

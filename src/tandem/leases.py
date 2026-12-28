@@ -28,7 +28,7 @@ from tandem.keeping import (
 )
 from tandem.keys import DeadlineKeys, LeaseKeys, lapse_keys, lease_keys
 from tandem.script import ScriptFamily, fresh_token
-from tandem.spans import checked_every, checked_span, milliseconds
+from tandem.spans import checked_every, checked_span, milliseconds, readable_span
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -160,8 +160,8 @@ class LeaseState:
     liveness: (
         Liveness  # ALIVE while the lease is live, GONE, UNKNOWN when a restart may have lost it
     )
-    generation: str | None  # the lease's, while ALIVE; a value that can end the lease
-    remaining: timedelta | None  # until the lease expires, while ALIVE
+    generation: str | None  # the lease's, while ALIVE and readable; it can end the lease
+    remaining: timedelta | None  # until the lease expires, while ALIVE and it fits a timedelta
 
 
 @dataclass(frozen=True)
@@ -231,6 +231,13 @@ def _lease_step(event: str, family: str, holder: str | None = None) -> StepTimer
     return timer
 
 
+def _mark_unreadable(timer: StepTimer, unreadable_count: int) -> None:
+    """Make a read's line a warning when it met holders it could not read in full."""
+    if unreadable_count:
+        timer.degraded()
+        timer.add(unreadable_count=unreadable_count)
+
+
 @dataclass
 class Hold:
     """What `Leases.kept` yields: the generation of the holder's current lease."""
@@ -257,7 +264,9 @@ class Leases:
         self._family = family
         self._lasts = checked_span(lasts, argument="lasts")
         self._keys = lease_keys(key_prefix, family)
-        self._lapses = DeadlineQueue(redis, lapse_keys(key_prefix, family), claim_for)
+        self._lapses = DeadlineQueue(
+            redis, lapse_keys(key_prefix, family), claim_for, self._log_dropped
+        )
         self._scripts = ScriptFamily(
             redis, _key_names(self._keys, self._lapses.keys), milliseconds(lasts)
         )
@@ -309,22 +318,33 @@ class Leases:
         A holder is ALIVE with its generation and the time left, GONE, or UNKNOWN right after a
         Redis restart. A generation lets `end` the lease: an app keeps it to itself.
         """
-        async with _lease_step("lease_state_read.ended", self._family):
+        async with _lease_step("lease_state_read.ended", self._family) as timer:
             if not holders:
                 return {}
             names = list(holders)
             reply = await self._scripts.run(_STATE, *names)
-            return {
+            states = {
                 name: self._lease_state(cast(list[object], held))
                 for name, held in zip(names, cast(list[object], reply), strict=True)
             }
+            _mark_unreadable(
+                timer,
+                sum(
+                    state.liveness is Liveness.ALIVE
+                    and (state.generation is None or state.remaining is None)
+                    for state in states.values()
+                ),
+            )
+            return states
 
     async def live(self) -> Roster:
         """Every live holder, with whether the roster is complete (`settled`), in one read."""
-        async with _lease_step("lease_roster_read.ended", self._family):
+        async with _lease_step("lease_roster_read.ended", self._family) as timer:
             reply = cast(list[object], await self._scripts.run(_LIVE))
+            holders = [self._scripts.readable_text(holder) for holder in reply[1:]]
+            _mark_unreadable(timer, holders.count(None))
         return Roster(
-            holders=frozenset(self._scripts.text(holder) for holder in reply[1:]),
+            holders=frozenset(holder for holder in holders if holder is not None),
             settled=reply[0] == 1,
         )
 
@@ -415,6 +435,12 @@ class Leases:
             lines=_LapseLines(self._family),
         )
 
+    def _log_dropped(self, dropped: int) -> None:
+        logger.warning(
+            "lapse_entry.dropped",
+            extra={"dropped_count": dropped, **_lease_fields(self._family)},
+        )
+
     async def _sweep_expired(self) -> None:
         moved = SWEEP_BATCH
         while moved == SWEEP_BATCH:
@@ -427,6 +453,6 @@ class Leases:
         _, generation, remaining_ms = reply
         return LeaseState(
             liveness,
-            self._scripts.text(generation),
-            timedelta(milliseconds=cast(int, remaining_ms)),
+            self._scripts.readable_text(generation),
+            readable_span(cast(int, remaining_ms)),
         )
