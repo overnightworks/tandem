@@ -782,6 +782,20 @@ async def test_an_extension_that_fails_with_no_store_error_ends_the_loop_and_the
     assert isinstance(failure, RuntimeError)
 
 
+async def test_a_serving_loop_whose_client_decodes_responses_ends_on_a_key_that_is_not_text[
+    Structure,
+    Item,
+](entry: ServingEntry[Structure, Item], redis_url: str, make_client: Callable[..., Redis]):
+    """Spec: LEASE-31."""
+    await seed_due(make_client(redis_url), entry.queue_keys, *unreadable_entries(1))
+    structure = entry.plain(make_client(redis_url, decode_responses=True))
+
+    async with entry.serving(structure, entry.handler()) as task:
+        failure = await ended(task)
+
+    assert isinstance(failure, UnicodeDecodeError)
+
+
 # So long that only the first round of a loop can run within a test's bound.
 _ONE_ROUND = timedelta(hours=1)
 
