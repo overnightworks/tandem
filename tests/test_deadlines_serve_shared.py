@@ -17,7 +17,7 @@ from tests.support.deadlines import (
     store_error_behind_a_host_error,
     wait_redis_ms,
 )
-from tests.support.log_fields import field
+from tests.support.log_fields import assert_no_record_carries, field
 from tests.support.proxy import TcpProxy
 from tests.support.redis_client import typed_redis
 from tests.support.serving import (
@@ -808,6 +808,7 @@ async def test_unreadable_keys_due_before_a_good_one_leave_it_to_the_first_round
     redis_url: str,
     make_client: Callable[..., Redis],
     log_lines: LogStream,
+    caplog: pytest.LogCaptureFixture,
 ):
     """Spec: DEADLINE-32, DEADLINE-33, LEASE-30, LOG-37, LOG-43, LOG-44."""
     client = make_client(redis_url)
@@ -827,7 +828,7 @@ async def test_unreadable_keys_due_before_a_good_one_leave_it_to_the_first_round
     for line in dropped:
         assert line["level"] == "warning"
         assert {name: line[name] for name in entry.scope} == entry.scope
-    log_lines.assert_no_secret("garbled", logger_prefix="tandem.")
+    assert_no_record_carries(caplog.records, "garbled")
     assert await queued_keys(client, entry.queue_keys) == set()
 
 

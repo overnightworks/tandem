@@ -11,7 +11,7 @@ from redis.backoff import NoBackoff
 from tandem import Deadlines, Due, StoreError
 from tests.support.backends import Backend
 from tests.support.deadlines import claim_when_due, redis_ms, state_of, until_redis_ms
-from tests.support.log_fields import field
+from tests.support.log_fields import assert_no_record_carries, field
 from tests.support.proxy import TcpProxy
 from tests.support.serving import queued_keys, seed_due, unreadable_entries
 from tests.support.waiting import within
@@ -159,6 +159,7 @@ async def test_claim_due_drops_every_due_key_it_cannot_read_and_returns_what_els
     backend: Backend,
     new_deadlines: Callable[..., Deadlines],
     log_lines: LogStream,
+    caplog: pytest.LogCaptureFixture,
     good: list[str],
 ):
     """Spec: DEADLINE-31, DEADLINE-33, LOG-44."""
@@ -172,7 +173,7 @@ async def test_claim_due_drops_every_due_key_it_cannot_read_and_returns_what_els
 
     assert [due.key for due in claimed] == good
     assert _dropped_counts(log_lines) == [8, 8]
-    log_lines.assert_no_secret("garbled", logger_prefix="tandem.")
+    assert_no_record_carries(caplog.records, "garbled")
     assert await queued_keys(client, deadlines.keys) == {key.encode() for key in good}
 
 

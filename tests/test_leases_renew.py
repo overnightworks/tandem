@@ -13,6 +13,7 @@ from tandem.keys import lease_keys
 from tests.support.backends import Backend
 from tests.support.deadlines import redis_ms, until_redis_ms
 from tests.support.leases import Handled, liveness_of, serving, stored_holds, until_gone
+from tests.support.log_fields import assert_no_record_carries
 from tests.support.proxy import TcpProxy
 from tests.support.strings import ANY_STRINGS
 from tests.support.waiting import until
@@ -214,6 +215,7 @@ async def test_live_leaves_out_a_holder_that_is_not_text_and_names_the_rest(
     settled_epoch: None,
     key_prefix: str,
     log_lines: LogStream,
+    caplog: pytest.LogCaptureFixture,
 ):
     """Spec: LEASE-29, LOG-4."""
     client = backend.new_client()
@@ -229,5 +231,5 @@ async def test_live_leaves_out_a_holder_that_is_not_text_and_names_the_rest(
 
     (line,) = log_lines.events("lease_roster_read.ended", logger="tandem.leases")
     assert (line["level"], line["outcome"], line["unreadable_count"]) == ("warning", "ok", 2)
-    log_lines.assert_no_secret("garbled", logger_prefix="tandem.")
+    assert_no_record_carries(caplog.records, "garbled")
     assert await stored_holds(client, keys) == before

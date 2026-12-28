@@ -33,7 +33,7 @@ def extension_interval(claim_for: timedelta) -> float:
 
 def unreadable_entries(count: int) -> list[bytes]:
     """`count` queue keys that are no text in a UTF-8 client's encoding; each spells `garbled`,
-    so a line that carried one in any textual form would show it."""
+    so `assert_no_record_carries` finds one that a log record holds as bytes or as text."""
     return [b"\xffgarbled-%d" % number for number in range(count)]
 
 
