@@ -4,8 +4,6 @@ Every Redis key and channel tandem names is built in `tandem.keys` from that seg
 reach keys only through KEYS[].
 """
 
-# ruff: noqa: T201 - this program's one output owner prints what it judged and the offences it finds
-
 import ast
 import sys
 from pathlib import Path

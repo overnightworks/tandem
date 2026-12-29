@@ -1,4 +1,3 @@
-# ruff: noqa: T201 - this module owns the report line a child process prints to its parent test
 """The line protocol between a child process and the test that started it.
 
 The child reports one line at a time with `report`; the parent starts the child with `start`,
@@ -12,7 +11,8 @@ from tests.support.waiting import within
 
 
 def report(line: str) -> None:
-    print(line, flush=True)
+    sys.stdout.write(f"{line}\n")
+    sys.stdout.flush()
 
 
 async def start(module: str, *arguments: str) -> asyncio.subprocess.Process:
