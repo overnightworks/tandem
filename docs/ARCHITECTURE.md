@@ -157,10 +157,10 @@ stateDiagram-v2
     Claimed --> [*]: cancel (token void)
 ```
 
-Leases, locks and slots are expiry-scored ZSETs; the [reference](reference.md#redis-layout-and-retries) names
-the keys; leases and locks keep their generation in a HASH beside it. A lease or lock script that reads one
-holder does so through `tandem.lease_state` or `tandem.lock_state`, as a host's fence does, so the two cannot
-disagree about which generation is live.
+Leases, locks and slots are expiry-scored ZSETs, and leases and locks keep their generation in a HASH beside
+theirs; the [reference](reference.md#redis-layout-and-retries) names the keys. A lease or lock script that
+reads one holder does so through `tandem.lease_state` or `tandem.lock_state`, as a host's fence does, so the
+two cannot disagree about which generation is live.
 
 ## 4. Deployment View
 
