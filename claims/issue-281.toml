@@ -1,0 +1,7 @@
+claim_id = "ef813c9a939149369ff059d805554d0b"
+agent = "Claude cacf3a80-8f40-4d7c-930b-16c3a6c10c65"
+role = "builder"
+base = "664e35d3623c8ffde6d241959136b6372a1d14af"
+branch = "claude/issue-281-docs-architecture-md-is-back-within-the"
+scope = ["docs/ARCHITECTURE.md", "docs/reference.md"]
+opened_commit = "d8096457fb2e1ef1f3e86cf3dbec8ca14a7336ee"
