@@ -158,8 +158,9 @@ stateDiagram-v2
 ```
 
 Leases, locks and slots are expiry-scored ZSETs; the [reference](reference.md#redis-layout-and-retries) names
-the keys. A script that reads one holder does so through `tandem.lease_state` or `tandem.lock_state`, as a
-host's fence does, so the two cannot disagree about which generation is live.
+the keys; leases and locks keep their generation in a HASH beside it. A lease or lock script that reads one
+holder does so through `tandem.lease_state` or `tandem.lock_state`, as a host's fence does, so the two cannot
+disagree about which generation is live.
 
 ## 4. Deployment View
 
@@ -211,8 +212,8 @@ outages.
   is Redis `TIME`: no pod clock is involved and no transition interleaves with another.
 - A deadline key, holder, lock name or pool is never a key segment, so a free-form value cannot reach a fixed
   key; a `kind` or `family` sits between a fixed token and a fixed suffix.
-- Generations and tokens are 128 random bits made in Python, because Lua's random is not fit, and are compared
-  only for equality, so no counter exists that a Redis restart would reset.
+- Generations, claim tokens and the random part of a slot token are 128 random bits made in Python, because
+  Lua's random is not fit, and are compared only for equality, so no counter exists that a Redis restart would reset.
 - Every lease and lock script creates the epoch with `SET NX`, so UNKNOWN ends at most `lasts` after the first
   such script following a restart, with no separate initialisation and no race between pods. The grace works
   only when the epoch is lost together with the leases and locks it guards: a Redis that forgets some keys and
