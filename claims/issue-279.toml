@@ -1,0 +1,7 @@
+claim_id = "5d151601d5d54f18855f3ea70b9d68ba"
+agent = "Claude 9a6655ea-ac31-4b51-a982-cba67df2f553"
+role = "builder"
+base = "ecc286e44ba7bdd253e16eac4a43bcb411359c5b"
+branch = "claude/issue-279-tandem-holds-no-comment-that-silences-a"
+scope = [".github/workflows/ci.yml", "scripts/check_key_literals.py", "tests/support/child_process.py"]
+opened_commit = "5562360d62553c2e39d2cf30a5bbdab2b9720719"
